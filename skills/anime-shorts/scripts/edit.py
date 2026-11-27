@@ -20,9 +20,11 @@ import numpy as np
 PROJ = os.environ.get("PROJ", os.getcwd())
 SRC = os.environ.get("SRC", f"{PROJ}/src/ep.mp4")
 SFXD = "/root/.claude/skills/ghost-editor/library/sfx/"
-W, H, FPS = 1080, 1920, 30
+W, H = 1080, 1920
 clip = json.load(open(sys.argv[1])); name = clip["name"]
-SW, SH = map(int, subprocess.check_output(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "csv=p=0", SRC]).decode().strip().split(",")[:2])
+_w, _h, _r = subprocess.check_output(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height,r_frame_rate", "-of", "csv=p=0", SRC]).decode().strip().split(",")[:3]
+SW, SH = int(_w), int(_h)
+FPS = clip.get("fps") or round(eval(_r), 3)   # keep the source cadence (24 fps anime -> no judder)
 PH = int(round(W / clip.get("aspect", 0.82) / 2) * 2)
 CW = int(round(SH * W / PH / 2) * 2)
 TOP = (H - PH) // 2
@@ -47,9 +49,10 @@ def face_cx(a, b):
     sh = next((s for s in shots if s["a"] <= m < s["b"]), None)
     if not sh or not sh["faces"]: return SW / 2
     big = max(f[3] for f in sh["faces"])
-    fs = [f for f in sh["faces"] if f[3] >= big * 0.75]
-    if len({round(f[1] / 150) for f in fs}) > 1: fs = [max(fs, key=lambda f: f[3])]
-    return sum(f[1] for f in fs) / len(fs)
+    fs = [f for f in sh["faces"] if f[3] >= big * 0.6]
+    lo, hi = min(f[1] - f[3] / 2 for f in fs), max(f[1] + f[3] / 2 for f in fs)
+    if hi - lo <= CW * 0.95: return (lo + hi) / 2          # everyone important fits: frame them together
+    f = max(fs, key=lambda f: f[3]); return f[1]             # otherwise the biggest face
 
 # Split pieces at shot cuts (video side) so each shot gets its own crop; effects stay on the right sub-piece.
 segs = []
@@ -80,8 +83,14 @@ for i, q in enumerate(segs):
     od = d / sp + fz
     x = int(min(max(q["cx"] - CW / 2, 0), SW - CW))
     f = [f"crop={CW}:{SH}:{x}:0", f"setpts=(PTS-STARTPTS)/{sp}", f"fps={FPS}"]
+    if q.get("full"):   # wide UI/text cards: whole frame, letterboxed inside the picture area
+        fh = int(W * SH / SW) // 2 * 2
+        f = [f"crop={SW}:{SH}:0:0", f"setpts=(PTS-STARTPTS)/{sp}", f"fps={FPS}", f"scale={W}:{fh}:flags=lanczos",
+             f"pad={W}:{PH}:0:{(PH - fh)//2}:black"]
     z0, z1 = q.get("zoom", [1, 1]); whip = q.get("in") == "whip"
-    if z0 != 1 or z1 != 1 or whip:
+    if q.get("full"):
+        pass
+    elif z0 != 1 or z1 != 1 or whip:
         n = max(1, round(d / sp * FPS))
         zexpr = f"{z0}+({z1}-{z0})*on/{n}"
         if whip: zexpr = f"if(lt(on,5),({zexpr})*(1.3-0.3*on/5),{zexpr})"   # snap-in over 5 frames
@@ -214,7 +223,7 @@ run(["ffmpeg", "-v", "error", "-y", "-i", f"{wd}/mix_pre.wav", "-af", "loudnorm=
 out = f"{PROJ}/out/{name}.mp4"
 run(["ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", f"{wd}/vlist.txt", "-i", f"{wd}/mix.wav",
      "-map", "0:v", "-map", "1:a", "-vf", f"ass={wd}/subs.ass:fontsdir={os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "assets")}",
-     "-c:v", "libx264", "-crf", "18", "-preset", "medium", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k",
+     "-c:v", "libx264", "-crf", "16", "-preset", "slow", "-tune", "animation", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k",
      "-t", f"{TOTAL:.3f}", "-movflags", "+faststart", out])
 json.dump({"total": TOTAL, "pieces": [[round(p[0], 2), round(p[1], 2)] for p in pos], "sfx": sfx_abs}, open(f"{wd}/timeline.json", "w"))
 print(name, f"{TOTAL:.2f}s", len(segs), "segments", len(ev), "words", len(sfx_abs), "sfx")
