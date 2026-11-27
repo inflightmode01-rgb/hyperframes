@@ -66,6 +66,10 @@ The references the user likes (AniDep-style story cuts, isekai fight edits) all 
 ```
 SFX names = files in `~/.claude/skills/ghost-editor/library/sfx/` (placed by their measured peak at the given offset). Captions come from the ASR words of each piece; fix names with `fix` (whisper mishears names: Хори→"Хури", Кёко→"Кёка").
 
+## Quality
+
+- `"upscale": true` in the clip JSON runs Real-ESRGAN animevideov3 (x4, CPU ~1.4 s per frame: ~30 min per 60 s clip, run in background) on the cropped picture before scaling: clean lines instead of blur on 480p/576p sources. Use it for every final render.
+
 ## Limits
 
 - Source quality decides sharpness: a 576p screen recording is upscaled ~2.4x for the 4:5 crop. Ask for 1080p sources.

@@ -105,8 +105,17 @@ for i, q in enumerate(segs):
     if tout == "flash": f += [f"fade=t=out:st={od-0.12:.3f}:d=0.12:color=white"]
     f += [f"pad={W}:{H}:0:{TOP}:black", "setsar=1", "format=yuv420p"]
     vf = f"{wd}/v{i:03d}.mkv"
-    run(["ffmpeg", "-v", "error", "-y", "-ss", f"{v:.3f}", "-t", f"{d:.3f}", "-i", SRC, "-an",
-         "-vf", ",".join(f), "-c:v", "libx264", "-crf", "12", "-preset", "veryfast", "-t", f"{od:.3f}", vf])
+    if clip.get("upscale"):   # crop -> Real-ESRGAN anime x4 -> rest of the chain (sharp lines instead of blur)
+        cf_, uf_ = f"{wd}/c{i:03d}.mkv", f"{wd}/u{i:03d}.mkv"
+        run(["ffmpeg", "-v", "error", "-y", "-ss", f"{v:.3f}", "-t", f"{d:.3f}", "-i", SRC, "-an", "-vf", f[0],
+             "-c:v", "libx264", "-crf", "10", "-preset", "veryfast", cf_])
+        run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "upscale.py"), cf_, uf_])
+        g = ["null"] + [x for x in f[1:] if not x.startswith("unsharp")]
+        run(["ffmpeg", "-v", "error", "-y", "-i", uf_, "-an", "-vf", ",".join(g),
+             "-c:v", "libx264", "-crf", "12", "-preset", "veryfast", "-t", f"{od:.3f}", vf])
+    else:
+        run(["ffmpeg", "-v", "error", "-y", "-ss", f"{v:.3f}", "-t", f"{d:.3f}", "-i", SRC, "-an",
+             "-vf", ",".join(f), "-c:v", "libx264", "-crf", "12", "-preset", "veryfast", "-t", f"{od:.3f}", vf])
     real = dur(vf)
     # audio for the piece
     af = f"{wd}/a{i:03d}.wav"; vol = q.get("vol", 1.0) if sp == 1.0 else 0.0
