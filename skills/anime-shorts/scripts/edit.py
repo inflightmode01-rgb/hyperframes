@@ -21,14 +21,21 @@ PROJ = os.environ.get("PROJ", os.getcwd())
 SRC = os.environ.get("SRC", f"{PROJ}/src/ep.mp4")
 SFXD = "/root/.claude/skills/ghost-editor/library/sfx/"
 W, H, FPS = 1080, 1920, 30
-SW, SH = 1024, 576
 clip = json.load(open(sys.argv[1])); name = clip["name"]
+SW, SH = map(int, subprocess.check_output(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "csv=p=0", SRC]).decode().strip().split(",")[:2])
 PH = int(round(W / clip.get("aspect", 0.82) / 2) * 2)
 CW = int(round(SH * W / PH / 2) * 2)
 TOP = (H - PH) // 2
 shots = json.load(open(f"{PROJ}/work/shots.json"))
 asr = json.load(open(f"{PROJ}/src/ep_asr.json"))
 words = [w for s in asr for w in s["w"]]
+for t0, t1, txt in clip.get("texts", []):   # replace misheard words in [t0, t1) with the given text, spread by length
+    inside = [w for w in words if t0 <= w[0] < t1]
+    if not inside: continue
+    a0, b0 = inside[0][0], inside[-1][1]; toks = txt.split(); L = sum(len(x) + 1 for x in toks); acc = 0.0; new = []
+    for x in toks:
+        s = a0 + (b0 - a0) * acc / L; acc += len(x) + 1; new.append([s, a0 + (b0 - a0) * acc / L, x, 1.0])
+    words = sorted([w for w in words if not (t0 <= w[0] < t1)] + new, key=lambda w: w[0])
 cuts = sorted({s["a"] for s in shots} | {shots[-1]["b"]})
 wd = f"{PROJ}/work/{name}"; os.makedirs(wd, exist_ok=True)
 
@@ -66,7 +73,7 @@ for p in clip["pieces"]:
         q["cx"] = p.get("cx", face_cx(q["v"], q["v"] + (y - x)))
         segs.append(q)
 
-vlist, alist, t_out, subs, sfx_abs, pos, mstops, mresumes = [], [], 0.0, [], [], [], [], []
+vlist, alist, alist_xf, t_out, subs, sfx_abs, pos, mstops, mresumes = [], [], [], 0.0, [], [], [], [], []
 for i, q in enumerate(segs):
     a, b, v = q["a"], q["b"], q["v"]; d = b - a
     sp = q.get("speed", 1.0); fz = q.get("freeze", 0.0)
@@ -103,9 +110,11 @@ for i, q in enumerate(segs):
     real = dur(vf)
     # audio for the piece
     af = f"{wd}/a{i:03d}.wav"; vol = q.get("vol", 1.0) if sp == 1.0 else 0.0
-    run(["ffmpeg", "-v", "error", "-y", "-ss", f"{a:.3f}", "-t", f"{d:.3f}", "-i", SRC, "-vn",
-         "-af", f"aresample=48000,aformat=channel_layouts=stereo,volume={vol},afade=t=in:st=0:d=0.012,"
-                f"afade=t=out:st={max(0, d-0.015):.3f}:d=0.015,apad=whole_dur={real:.3f},atrim=0:{real:.3f}", af])
+    XF = clip.get("xfade", 0.12); h = XF / 2; a0 = max(0.0, a - h) if i > 0 else a; ad = d + (a - a0) + h
+    run(["ffmpeg", "-v", "error", "-y", "-ss", f"{a0:.3f}", "-t", f"{ad:.3f}", "-i", SRC, "-vn",
+         "-af", f"aresample=48000,aformat=channel_layouts=stereo,volume={vol},afade=t=in:st=0:d={XF},"
+                f"afade=t=out:st={max(0, ad-XF):.3f}:d={XF}", af])
+    alist_xf.append((af, t_out - (a - a0)))
     if sp == 1.0 and vol >= 0.8 and not q.get("nosub"):
         for w in words:
             if a - 0.05 <= w[0] < b - 0.05: subs.append([t_out + max(0.0, w[0] - a), w[2]])
@@ -119,7 +128,18 @@ for i, q in enumerate(segs):
 TOTAL = t_out
 open(f"{wd}/vlist.txt", "w").write("\n".join(vlist) + "\n")
 open(f"{wd}/alist.txt", "w").write("\n".join(alist) + "\n")
-run(["ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", f"{wd}/alist.txt", "-c", "pcm_s16le", f"{wd}/dia.wav"])
+# dialogue = overlapping pieces mixed at their exact output times (crossfaded joins)
+for k0 in range(0, len(alist_xf), 40):   # mix in batches to keep the filter graph small
+    chunk = alist_xf[k0:k0 + 40]; ins = sum((["-i", f] for f, _ in chunk), [])
+    fl = [f"[{n}:a]adelay={max(0,int(st*1000))}|{max(0,int(st*1000))}[p{n}]" for n, (_, st) in enumerate(chunk)]
+    fl.append(f"anullsrc=r=48000:cl=stereo,atrim=0:{TOTAL:.3f}[z]")
+    fl.append("[z]" + "".join(f"[p{n}]" for n in range(len(chunk))) + f"amix=inputs={len(chunk)+1}:normalize=0,atrim=0:{TOTAL:.3f}[o]")
+    run(["ffmpeg", "-v", "error", "-y", *ins, "-filter_complex", ";".join(fl), "-map", "[o]", "-c:a", "pcm_f32le", f"{wd}/dia_{k0:03d}.wav"])
+parts = [f"{wd}/dia_{k0:03d}.wav" for k0 in range(0, len(alist_xf), 40)]
+if len(parts) == 1: os.replace(parts[0], f"{wd}/dia.wav")
+else:
+    run(["ffmpeg", "-v", "error", "-y", *sum((["-i", p] for p in parts), []), "-filter_complex",
+         "".join(f"[{n}:a]" for n in range(len(parts))) + f"amix=inputs={len(parts)}:normalize=0[o]", "-map", "[o]", "-c:a", "pcm_f32le", f"{wd}/dia.wav"])
 
 # --- captions (yellow, black outline, one word, quick pop) ---
 fix = clip.get("fix", {}); drop = set(clip.get("drop_words", []))
@@ -132,6 +152,15 @@ for k, (t, w) in enumerate(subs):
     nxt = subs[k + 1][0] if k + 1 < len(subs) else t + 0.5
     step = min(nxt - t, 0.9) / max(1, len(rep))
     ev += [(t + j * step, r) for j, r in enumerate(rep)]
+# group into 1-2 word chunks: join two words when both are short and close in time
+grp = []; k = 0
+while k < len(ev):
+    t0, w0 = ev[k]
+    if k + 1 < len(ev) and len(w0) + len(ev[k + 1][1]) <= 13 and ev[k + 1][0] - t0 < 0.45 and clip.get("words_per_sub", 2) >= 2:
+        grp.append((t0, w0 + " " + ev[k + 1][1])); k += 2
+    else:
+        grp.append((t0, w0)); k += 1
+ev = grp
 def ts(t):
     cs = int(round(t * 100)); return f"{cs // 360000}:{cs // 6000 % 60:02d}:{cs // 100 % 60:02d}.{cs % 100:02d}"
 ass = ["[Script Info]", "ScriptType: v4.00+", f"PlayResX: {W}", f"PlayResY: {H}", "WrapStyle: 2", "", "[V4+ Styles]",
