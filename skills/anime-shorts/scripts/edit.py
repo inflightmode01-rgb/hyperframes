@@ -16,6 +16,7 @@ Piece keys (times in source seconds):
   impact      [offsets] 2-frame white impact frames      mstop/mresume  silence / bring back the music bed here
 Clip keys: name, aspect (picture w/h, default 0.82), music {file, start, gain, stop:[t_out...], resume:[t_out...], fade_out},
            fix {asr_word: "replacement"}, drop_words [...],
+           reframe [[src_t0, src_t1, {"cx": 450} | {"frame": "full"} | {"cx": 470, "cw": 560}]] per-shot framing fixes,
            variants ["Kawa", "InFlight"] -> out/NAME_Kawa.mp4 (original) + out/NAME_InFlight.mp4 (unique double),
            uniq {flip, zoom, hue, sat, bright, gamma, grain, speed, sub_size, sub_dy} overrides for the double, flip false,
            posts {"Kawa": {"text": "...", "tags": ["#a", ...]}, "InFlight": {...}} -> out/NAME_VAR.txt (text + up to 5 tags)
@@ -37,13 +38,12 @@ TOP = (H - PH) // 2
 shots = json.load(open(f"{PROJ}/work/shots.json"))
 asr = json.load(open(f"{PROJ}/src/ep_asr.json"))
 words = [w for s in asr for w in s["w"]]
-for t0, t1, txt in clip.get("texts", []):   # replace misheard words in [t0, t1) with the given text, spread by length
-    inside = [w for w in words if t0 <= w[0] < t1]
-    if not inside: continue
-    a0, b0 = inside[0][0], inside[-1][1]; toks = txt.split(); L = sum(len(x) + 1 for x in toks); acc = 0.0; new = []
+for t0, t1, txt in clip.get("texts", []):   # the line really spoken from t0 to t1 (audio onset/offset): replaces the
+    inside = [w for w in words if t0 - 0.4 <= w[0] < t1]   # ASR words there, spread by length (fixes misheard words and
+    a0, b0 = t0, t1; toks = txt.split(); L = sum(len(x) + 1 for x in toks); acc = 0.0; new = []   # stretched word starts)
     for x in toks:
         s = a0 + (b0 - a0) * acc / L; acc += len(x) + 1; new.append([s, a0 + (b0 - a0) * acc / L, x, 1.0])
-    words = sorted([w for w in words if not (t0 <= w[0] < t1)] + new, key=lambda w: w[0])
+    words = sorted([w for w in words if not (t0 - 0.4 <= w[0] < t1)] + new, key=lambda w: w[0])
 cuts = sorted({s["a"] for s in shots} | {shots[-1]["b"]})
 wd = f"{PROJ}/work/{name}"; os.makedirs(wd, exist_ok=True)
 
@@ -55,6 +55,14 @@ FRAMING = json.load(open(f"{PROJ}/work/framing.json")) if os.path.exists(f"{PROJ
 def framing(a, b, p):
     """Framing for a sub-piece: manual cx / frame key in the piece wins, else analyze.py's per-shot choice, else faces."""
     if "cx" in p: return {"mode": "crop", "cx": p["cx"]}
+    m = (a + b) / 2
+    for t0, t1, o in clip.get("reframe", []):   # per-shot fixes after review: [[src_t0, src_t1, {cx | frame | cw ...}]]
+        if t0 <= m < t1:
+            e = {"mode": o.get("frame", "crop"), "cx": o.get("cx", SW / 2)}
+            if "cw" in o: e["cw"] = o["cw"]; e["mode"] = o.get("frame", "fit")
+            for k in ("cx0", "cx1"):
+                if k in o: e[k] = o[k]
+            return e
     if p.get("full"): return {"mode": "full", "cx": SW / 2}
     m = (a + b) / 2
     e = next((e for e in FRAMING if e["a"] <= m < e["b"]), None) if FRAMING else None
@@ -83,8 +91,11 @@ segs = []
 for p in clip["pieces"]:
     a, b = p["a"], p["b"]; v0 = p.get("v", a); d = b - a
     inner = [c - v0 for c in cuts if v0 + 0.05 < c < v0 + d - 0.05] if "cx" not in p else []
-    edges = [0.0] + inner + [d]
-    parts = [(x, y) for x, y in zip(edges[:-1], edges[1:]) if y - x >= 0.1] or [(0.0, d)]
+    edges = [0.0]
+    for c in inner:   # a sliver shorter than 0.1 s joins its neighbour (never dropped: that would cut audio mid-word)
+        if c - edges[-1] >= 0.1 and d - c >= 0.1: edges.append(c)
+    edges.append(d)
+    parts = list(zip(edges[:-1], edges[1:]))
     for k, (x, y) in enumerate(parts):
         q = dict(p); q["a"], q["b"], q["v"] = a + x, a + y, v0 + x
         if k > 0: q["in"] = "cut"; q.pop("sfx_in", None)

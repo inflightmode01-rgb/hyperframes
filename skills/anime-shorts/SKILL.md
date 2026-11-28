@@ -22,7 +22,11 @@ Project layout: `src/ep.mp4`, `src/ep.wav`, `src/ep_asr.json`, `work/`, `clips/`
    (`ffmpeg -f concat -safe 0 -i list.txt -c copy src/ep.mp4`; re-encode with `-c:v libx264 -crf 14 -c:a aac` if codecs or sizes differ).
    Check order by the picture at the joins and by the story; ask if unclear.
 1. **Transcript with word timings** (background, ~25 min per 17 min of dub on 4 CPU):
-   `ffmpeg -i src/ep.mp4 -ac 1 -ar 16000 src/ep.wav` → `python3 <SKILL_DIR>/scripts/asr.py src/ep.wav src/ep_asr.json large-v3-turbo ru`
+   `ffmpeg -i src/ep.mp4 -ac 1 -ar 16000 src/ep.wav` → `python3 <SKILL_DIR>/scripts/asr.py src/ep.wav src/ep_asr.json large-v3-turbo ru`.
+   Noisy stretches (a crowd, shouting over each other, music) come back as one long lowercase segment with smeared word times
+   and missing lines. Re-transcribe each such stretch of the chosen scenes with short VAD chunks
+   (`vad_parameters={"min_silence_duration_ms": 150-250, "max_speech_duration_s": 5-8}`, audio passed as a float32 array)
+   and patch those words into `src/ep_asr.json`.
 2. **Shots, people, motion, framing**: `/root/cv4/bin/python <SKILL_DIR>/scripts/shots.py` (cuts + anime faces and bodies per shot)
    → `python3 <SKILL_DIR>/scripts/analyze.py 0.82` (`work/motion.npy` + `work/framing.json`: a framing mode per shot, see Framing).
 3. **Pick 2-3 scenes** (Scene choice below). Read the transcript (`python3 <SKILL_DIR>/scripts/words.py 185 275`), then LOOK at the
@@ -30,6 +34,11 @@ Project layout: `src/ep.mp4`, `src/ep.wav`, `src/ep_asr.json`, `work/`, `clips/`
 4. **One clip JSON per scene**: `clips/NAME.json` with `"scene": [start, end]` (the whole scene, from its cause to its payoff)
    → `python3 <SKILL_DIR>/scripts/scene2pieces.py clips/NAME.json` removes only empty pauses (no speech, no motion, > 1.6 s), keeps
    0.3 s around every phrase and 0.75 s of reaction on each side of a cut pause. Add effects or framing overrides to the pieces after.
+   A dialogue scene of 3-5 minutes does not fit by pause removal alone: list `"beats"` — chronological stretches of the SAME scene —
+   and leave out secondary lines between them (exposition, a repeated insult, a side remark), never the setup of a kept reply.
+   Put every beat boundary in real silence: `python3 <SKILL_DIR>/scripts/quiet.py src/ep.wav 384.65 427.2` shows the loudness
+   around each time and the quietest point (whisper stretches word ends into the following silence; trust the waveform). When two
+   lines run into each other with no gap, keep both or drop both — never cut between them.
 5. **Gate**: `python3 <SKILL_DIR>/scripts/check.py clips/*.json` — no cut inside a word, 0.3 s air, chronological, no overlap between clips,
    length. Fix every ERROR; look at every WARN.
 6. **Render**: `python3 <SKILL_DIR>/scripts/edit.py clips/NAME.json` → `out/NAME_Kawa.mp4` (the clip) + `out/NAME_InFlight.mp4`
@@ -39,6 +48,9 @@ Project layout: `src/ep.mp4`, `src/ep.wav`, `src/ep_asr.json`, `work/`, `clips/`
    - framing: `ffmpeg -i out/NAME.mp4 -vf "fps=2,scale=120:213,tile=20x5" -frames:v 1 sheet.png` and read it; compare doubtful shots
      with the source frame (`shotsheet.py`). Is the thing the scene is about (weapon, spell, hit, the other character) in the picture?
    - words: re-transcribe the output (`asr.py out/NAME.mp4 /tmp/x.json small ru`) and compare with the source lines: nothing clipped.
+     The `small` model mishears; confirm a suspected clipped word with `quiet.py` and the large model on that span before changing a cut.
+   - captions: read the whole caption text (`grep Dialogue work/NAME/subs.ass | sed 's/.*}//'`) like a proofreader: misheard words
+     («от ремья» → «отребье»), lost words at cuts, names. Fix with `fix`, `drop_words` or `texts`.
    - story: would someone who never saw the show understand who, why, what happened and how it ended?
      Fix, re-render, then deliver each clip as its own file.
 
@@ -100,8 +112,15 @@ bright saturated effects (fire, magic, energy), and chooses:
 | `fit`  | the action is wider than the crop                                              | a wider crop scaled down, extra black inside the picture                |
 | `full` | it needs most of the frame (two fighters apart, a wide battle, text on screen) | the whole 16:9 frame, letterboxed                                       |
 
-Override per piece when the sheet shows a miss: `"cx": 1250` (crop centre, source px), `"frame": "fit"` with `"cw": 1400`,
-`"frame": "full"`, `"frame": "pan"` with `"cx0"`/`"cx1"`. An editor's alternative for a wide moment: split the piece in two at a
+How it decides: a close-up (face at least ~45 % of the crop width) is cropped on the face, never shrunk. In a dialogue two-shot
+whose people do not fit, the crop goes to the one who speaks (the face with the most lip/head motion under it). `fit` and `full`
+are only for strong, concentrated action or effects; motion over the whole width is a camera move and does not count. Pictures
+that keep changing size read as ragged, so most of a clip should be `crop`.
+
+Fix misses after the contact-sheet review with clip-level `"reframe": [[src_t0, src_t1, {"cx": 600}], [t0, t1, {"cx": 470, "cw": 540}],
+[t0, t1, {"frame": "full"}]]` (per source shot; find `cx` on a source frame with a 100 px grid:
+`ffmpeg -ss T -i src/ep.mp4 -frames:v 1 -vf drawgrid=w=100:h=ih:t=1:c=yellow g.png`). Per piece: `"cx"`, `"frame"`, `"cw"`,
+`"cx0"`/`"cx1"` (a piece-level `cx` disables the per-shot split). An editor's alternative for a wide moment: split the piece in two at a
 natural point and crop each half on its own subject (face, then sword) — two vertical shots instead of one small wide one.
 Dark scenes, back views and overlapping characters fool the detectors: always check the sheet.
 
@@ -132,12 +151,16 @@ Dark scenes, back views and overlapping characters fool the detectors: always ch
 Piece keys (full list in the `edit.py` header): `a`/`b` source span, `v` video start for an L-cut, `cx`/`frame`/`cw`/`cx0`/`cx1`
 framing, `zoom` push, `shake`, `impact`, `speed` (slow motion, muted), `freeze`, `in`/`out` (cut | black | flash | whip),
 `vol`, `nosub`, `sfx`. Captions: 1-2 words, yellow Montserrat ExtraBold with a black outline, centre of the picture, timed from the
-ASR words; fix misheard names with `fix`, whole misheard spans with `"texts": [[t0, t1, "правильный текст"]]`.
+ASR words, lowercase. Fix misheard words with `fix` (`{"май": "майн"}`), drop a word whose audio was cut with `drop_words`, and
+replace a whole line with `"texts": [[t0, t1, "Молчать, отребье"]]` where t0/t1 are the real audio onset/offset of that line
+(`quiet.py`): its words are spread over that span.
 
 ## Quality
 
-- `"upscale": true` (used only for sources below 900p, where the crop is enlarged 1.5x or more) runs Real-ESRGAN animevideov3 (x4, CPU ~1.4 s per frame, ~30 min per 60 s clip; run in background) on the
-  cropped picture: clean lines instead of blur on 480p-720p sources. Re-renders only upscale changed shots.
+- `"upscale": true` (used only for sources below 900p, where the crop is enlarged 1.5x or more) runs Real-ESRGAN animevideov3 x4
+  on the cropped picture: clean lines instead of blur on 480p-720p sources. bf16 on CPUs with AMX / AVX512-bf16 (~0.3 s per 394x480
+  frame, 5x faster than fp32, same look) and held drawings reuse the previous upscale (~55 % of anime frames), so three 80-100 s
+  clips from a 480p episode take ~30-40 min. Run it in the background; re-renders only upscale changed shots. Review drafts without it.
 - Burnt-in source text (episode title, dub credits) cut in half by the crop: use `"frame": "full"`, or hide it with
   `"zoom": [1.25, 1.25], "zy": 0`.
 

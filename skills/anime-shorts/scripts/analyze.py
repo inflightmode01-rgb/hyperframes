@@ -82,51 +82,75 @@ def span(prof, q=0.8):
     return best
 
 out = []
+NPIX = AW * AH
 for s, A in zip(shots, acc):
-    why = []
-    prof = np.zeros(AW)
-    lo = hi = None
+    n = max(A["n"], 1); why = []
     big = max([f[3] for f in s["faces"]] or [0])
     faces = [f for f in s["faces"] if f[3] >= big * 0.6]
-    for f in faces:
-        x0, x1 = (f[1] - f[3] * 0.6) * sx, (f[1] + f[3] * 0.6) * sx
-        lo = x0 if lo is None else min(lo, x0); hi = x1 if hi is None else max(hi, x1)
-    if faces: why.append(f"{len(faces)} face(s)")
-    # bodies: the arm, the weapon and the pose are part of the shot; keep the main characters whole
-    ppl = s.get("people", [])
+    fx_rate = A["fx"].sum() / n / NPIX           # share of the frame that is a moving bright effect
+    mot_rate = A["mot"].sum() / n / NPIX          # share of the frame with local motion
+    strong = fx_rate > 0.006 or mot_rate > 0.06   # a spell, fire, a hit, a fight - not lips, hair or a slow pan
+    e = {"a": s["a"], "b": s["b"]}
+    def span_of(boxes):
+        return (min(b[0] for b in boxes), max(b[1] for b in boxes)) if boxes else None
+    fbox = [((f[1] - f[3] * 0.6), (f[1] + f[3] * 0.6)) for f in faces]
+    fs = span_of(fbox)
+    act = None
+    if strong:
+        prof = A["mot"] / max(A["mot"].sum(), 1) * 0.6 + A["fx"] / max(A["fx"].sum(), 1) * 1.0
+        sp = span(prof, 0.7)
+        if sp and (sp[1] - sp[0]) < AW * 0.6:     # concentrated; motion over the whole width is a camera move
+            act = (sp[0] / sx, sp[1] / sx); why.append(f"strong {'effects' if fx_rate > 0.006 else 'action'}")
+        else:
+            strong = False
+    # 1. close-up / medium close-up: the face is the shot; crop on it (a face wider than the crop is cropped, never shrunk)
+    if faces and big >= CW * 0.45 and not act:
+        c = (fs[0] + fs[1]) / 2 if fs[1] - fs[0] <= CW else max(faces, key=lambda f: f[3])[1]
+        e.update(mode="crop", cx=c, why=f"close-up, {len(faces)} face(s)"); out.append(e); continue
+    # 2. who is in the shot: main faces, plus the bodies that belong to them (a pose, a weapon, a raised hand)
+    boxes = list(fbox)
+    ppl = [p for p in s.get("people", []) if p[3] >= 0.5 and p[2] - p[1] < CW * 1.4]   # whole-frame boxes say nothing
     if ppl:
         wbig = max(p[2] - p[1] for p in ppl)
-        main = [p for p in ppl if p[2] - p[1] >= wbig * 0.5 and p[3] >= 0.5]
-        if main and wbig < SW * 0.9:            # a body filling the frame (close-up) says nothing about width
-            p0, p1 = min(p[1] for p in main) * sx, max(p[2] for p in main) * sx
-            lo = p0 if lo is None else min(lo, p0); hi = p1 if hi is None else max(hi, p1)
-            why.append(f"{len(main)} body(ies)")
-    act = A["mot"] / max(A["mot"].sum(), 1) * 0.8 + A["fx"] / max(A["fx"].sum(), 1) * 1.0
-    sp = span(act, 0.8) if act.sum() > 0 and (A["mot"].sum() + A["fx"].sum()) > A["n"] * 30 else None
-    if sp:
-        why.append("action" if A["fx"].sum() < A["mot"].sum() else "effects")
-        lo = sp[0] if lo is None else min(lo, sp[0]); hi = sp[1] if hi is None else max(hi, sp[1])
-    e = {"a": s["a"], "b": s["b"]}
-    if lo is None:
+        main = [p for p in ppl if p[2] - p[1] >= wbig * 0.6]
+        if faces:   # only bodies that carry a main face
+            main = [p for p in main if any(p[1] - 10 <= f[1] <= p[2] + 10 for f in faces)]
+        main = sorted(main, key=lambda p: -(p[2] - p[1]))[:2]
+        boxes += [(p[1], p[2]) for p in main]
+        if main: why.append(f"{len(main)} body(ies)")
+    if faces: why.insert(0, f"{len(faces)} face(s)")
+    if act: boxes.append(act)
+    sp_all = span_of(boxes)
+    if not sp_all:
         e.update(mode="crop", cx=SW / 2, why="nothing found -> centre"); out.append(e); continue
-    lo, hi = lo / sx, hi / sx
-    need = (hi - lo) * 1.12                        # breathing room
-    cx = (lo + hi) / 2
-    # does a moving subject fit at every moment? -> pan
+    lo, hi = sp_all; need = (hi - lo) * 1.1; cx = (lo + hi) / 2
+    def speaker():
+        """The face whose mouth moves: most local motion in the columns under it (lips, the head)."""
+        best = None
+        for f in faces:
+            c0, c1 = int(max(0, (f[1] - f[3] / 2) * sx)), int(min(AW, (f[1] + f[3] / 2) * sx)) + 1
+            d = A["mot"][c0:c1].sum() / max(c1 - c0, 1)
+            if best is None or d > best[0]: best = (d, f)
+        return best[1] if best else None
+    # moving subject without a face anchor -> pan
     cents = []
     for _, w in A["win"]:
         if w.sum() > 50:
             ww = span(w, 0.8)
-            if ww and (ww[1] - ww[0]) / sx * 1.12 <= CW: cents.append((ww[0] + ww[1]) / 2 / sx)
-    if need <= CW:
+            if ww and (ww[1] - ww[0]) / sx * 1.1 <= CW: cents.append((ww[0] + ww[1]) / 2 / sx)
+    if need <= CW * 1.15:   # a few % past the crop edge: stay vertical
         e.update(mode="crop", cx=cx)
-    elif len(cents) >= 2 and abs(cents[-1] - cents[0]) > CW * 0.25 and not faces:
+    elif strong and not faces and len(cents) >= 2 and abs(cents[-1] - cents[0]) > CW * 0.25:
         e.update(mode="pan", cx0=cents[0], cx1=cents[-1], cx=(cents[0] + cents[-1]) / 2)
-    elif need <= SW * 0.8:
-        e.update(mode="fit", cx=cx, cw=min(SW, need))
-    else:
+    elif act and need <= SW * 0.8:
+        e.update(mode="fit", cx=cx, cw=min(SW, max(need, CW)))
+    elif act:
         e.update(mode="full", cx=SW / 2)
-    e["why"] = ", ".join(why) + f", span {int(hi - lo)}px vs crop {int(CW)}px"
+    else:   # dialogue, people apart, nothing happening between them: stay vertical on the one who speaks
+        sp_f = speaker()
+        c = sp_f[1] if sp_f else cx
+        e.update(mode="crop", cx=c); why.append("too wide, crop on the speaker" if sp_f else "too wide, centre")
+    e["why"] = ", ".join(why) + f", span {int(hi - lo)}px vs crop {int(CW)}px, fx {fx_rate:.4f} mot {mot_rate:.3f}"
     out.append(e)
 json.dump(out, open("work/framing.json", "w"), indent=0)
 from collections import Counter

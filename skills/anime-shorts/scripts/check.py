@@ -16,6 +16,18 @@ import json, os, sys
 P = os.environ.get("PROJ", os.getcwd())
 asr = json.load(open(f"{P}/src/ep_asr.json")); words = [w for s in asr for w in s["w"]]
 errors = 0; spans = []; texts = []
+import subprocess, numpy as np
+WAV = f"{P}/src/ep.wav"
+def quiet_at(t):
+    """True when the audio around t is quiet (whisper stretches word ends into silence: trust the waveform)."""
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{max(0, t - 0.6):.3f}", "-t", "1.2", "-i", WAV, "-ac", "1",
+                          "-ar", "16000", "-f", "f32le", "-"], capture_output=True).stdout
+    x = np.frombuffer(raw, np.float32)
+    if len(x) < 4000: return False
+    db = 20 * np.log10(np.array([np.sqrt((x[i:i + 320] ** 2).mean()) for i in range(0, len(x) - 320, 320)]) + 1e-6)
+    k = min(int(0.6 / 0.02), len(db) - 2)
+    here = db[max(0, k - 1):k + 2].mean()
+    return here < -40 or here < db.max() - 22
 
 def say(kind, name, msg):
     global errors
@@ -33,8 +45,8 @@ for cf in sys.argv[1:]:
         if i and a - ps[i - 1]["b"] > 25: say("WARN", name, f"jump of {a - ps[i-1]['b']:.0f}s before piece {i} ({a:.1f}): same scene?")
         if p.get("speed", 1.0) != 1.0 or p.get("vol", 1.0) < 0.8: continue
         for w in words:
-            if w[0] < a < w[1] - 0.04: say("ERROR", name, f"piece {i} starts inside «{w[2].strip()}» ({w[0]:.2f}-{w[1]:.2f}) at {a:.2f}")
-            if w[0] + 0.04 < b < w[1]: say("ERROR", name, f"piece {i} ends inside «{w[2].strip()}» ({w[0]:.2f}-{w[1]:.2f}) at {b:.2f}")
+            if w[0] < a < w[1] - 0.04: say("WARN" if quiet_at(a) else "ERROR", name, f"piece {i} starts inside «{w[2].strip()}» ({w[0]:.2f}-{w[1]:.2f}) at {a:.2f}")
+            if w[0] + 0.04 < b < w[1]: say("WARN" if quiet_at(b) else "ERROR", name, f"piece {i} ends inside «{w[2].strip()}» ({w[0]:.2f}-{w[1]:.2f}) at {b:.2f}")
         first = next((w for w in words if a <= w[0] < b), None)
         last = next((w for w in reversed(words) if a < w[1] <= b), None)
         prev_in = i and abs(ps[i - 1]["b"] - a) < 0.02         # continuous with the previous piece: no real cut
