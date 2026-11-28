@@ -62,7 +62,7 @@ For every clip two files and two posts:
 
 - `NAME_Kawa.mp4` — the clip as cut.
 - `NAME_InFlight.mp4` — a unique double so TikTok does not mark two videos with one idea as duplicates: mirrored picture,
-  5 % punch-in, slightly different grade (hue, saturation, gamma), light temporal grain, 2 % faster with the pitch moving with it
+  5 % punch-in, slightly different grade (hue, saturation, gamma), a light fixed grain pattern, 2 % faster with the pitch moving with it
   (new audio fingerprint, lips stay in sync), captions a bit smaller and lower, different encode, metadata stripped.
   Mirroring flips burnt-in writing (signs, letters, on-screen titles): set `"flip": false` for a clip where readable writing matters.
   Fine-tune with `"uniq": {"zoom": 1.06, "hue": -5, ...}`.

@@ -276,11 +276,11 @@ run(["ffmpeg", "-v", "error", "-y", "-i", f"{wd}/mix_pre.wav", "-af", "loudnorm=
 
 # --- final files: the original (suffix Kawa) and a unique double (suffix InFlight) ---
 # The double is the same cut made different enough for TikTok's duplicate detection: mirrored picture, 5 % punch-in,
-# a slightly different grade, light film grain, 2 % faster with the pitch moved with it (new audio fingerprint, still in
+# a slightly different grade, a light fixed grain pattern (temporal grain would cost ~20x the bitrate), 2 % faster with the pitch moved with it (new audio fingerprint, still in
 # sync), captions a little smaller and lower, different encode settings, no metadata. Clip key "uniq" overrides any value;
 # "flip": false keeps the picture unmirrored (on-screen writing that must stay readable).
 FONTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "assets")
-UNIQ = {"flip": True, "zoom": 1.05, "hue": 4, "sat": 1.07, "bright": 0.015, "gamma": 0.97, "grain": 5, "speed": 1.02,
+UNIQ = {"flip": True, "zoom": 1.05, "hue": 4, "sat": 1.07, "bright": 0.015, "gamma": 0.97, "grain": 4, "speed": 1.02,
         "sub_size": 86, "sub_dy": 34}
 UNIQ.update(clip.get("uniq", {}))
 if "flip" in clip: UNIQ["flip"] = clip["flip"]
@@ -288,17 +288,17 @@ outs = []
 for var in clip.get("variants", ["Kawa", "InFlight"]):
     out = f"{PROJ}/out/{name}_{var}.mp4"
     if var == "Kawa":
-        vf = f"ass={wd}/subs.ass:fontsdir={FONTS}"; af = "anull"; enc = ["-crf", "16", "-preset", "slow"]; dur_out = TOTAL
+        vf = f"ass={wd}/subs.ass:fontsdir={FONTS}"; af = "anull"; enc = ["-crf", "16", "-preset", "slow", "-maxrate", "12M", "-bufsize", "24M"]; dur_out = TOTAL
     else:
         u = UNIQ; write_ass(f"{wd}/subs_{var}.ass", u["sub_size"], u["sub_dy"])
         z = u["zoom"]; zw, zh = int(W * z) // 2 * 2, int(H * z) // 2 * 2
         vf = ",".join(([] if not u["flip"] else ["hflip"]) + [
             f"scale={zw}:{zh}:flags=lanczos", f"crop={W}:{H}",
             f"eq=brightness={u['bright']}:saturation={u['sat']}:gamma={u['gamma']}", f"hue=h={u['hue']}",
-            f"noise=alls={u['grain']}:allf=t", f"ass={wd}/subs_{var}.ass:fontsdir={FONTS}",
+            f"noise=alls={u['grain']}", f"ass={wd}/subs_{var}.ass:fontsdir={FONTS}",
             f"setpts=PTS/{u['speed']}", f"fps={FPS}"])
         af = f"asetrate={48000 * u['speed']:.0f},aresample=48000,equalizer=f=6000:t=h:w=2000:g=1.5,equalizer=f=120:t=h:w=80:g=-1"
-        enc = ["-crf", "17", "-preset", "medium", "-g", "48"]; dur_out = TOTAL / u["speed"]
+        enc = ["-crf", "18", "-preset", "medium", "-g", "48", "-maxrate", "10M", "-bufsize", "20M"]; dur_out = TOTAL / u["speed"]
     run(["ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", f"{wd}/vlist.txt", "-i", f"{wd}/mix.wav",
          "-map", "0:v", "-map", "1:a", "-vf", vf, "-af", af, "-map_metadata", "-1",
          "-c:v", "libx264", *enc, "-tune", "animation", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k",
