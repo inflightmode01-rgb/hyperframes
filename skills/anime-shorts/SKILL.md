@@ -32,7 +32,9 @@ Project layout: `src/ep.mp4`, `src/ep.wav`, `src/ep_asr.json`, `work/`, `clips/`
    0.3 s around every phrase and 0.75 s of reaction on each side of a cut pause. Add effects or framing overrides to the pieces after.
 5. **Gate**: `python3 <SKILL_DIR>/scripts/check.py clips/*.json` — no cut inside a word, 0.3 s air, chronological, no overlap between clips,
    length. Fix every ERROR; look at every WARN.
-6. **Render**: `python3 <SKILL_DIR>/scripts/edit.py clips/NAME.json` → `out/NAME.mp4`. Final renders with `"upscale": true` (background, cached per shot).
+6. **Render**: `python3 <SKILL_DIR>/scripts/edit.py clips/NAME.json` → `out/NAME_Kawa.mp4` (the clip) + `out/NAME_InFlight.mp4`
+   (its unique double) + a `.txt` per file with its description and tags (see Deliverables). Review drafts with
+   `"variants": ["Kawa"]` and no upscale; final renders with `"upscale": true` (background, cached per shot).
 7. **Review every clip** before handing it over:
    - framing: `ffmpeg -i out/NAME.mp4 -vf "fps=2,scale=120:213,tile=20x5" -frames:v 1 sheet.png` and read it; compare doubtful shots
      with the source frame (`shotsheet.py`). Is the thing the scene is about (weapon, spell, hit, the other character) in the picture?
@@ -41,6 +43,21 @@ Project layout: `src/ep.mp4`, `src/ep.wav`, `src/ep_asr.json`, `work/`, `clips/`
      Fix, re-render, then deliver each clip as its own file.
 
 Who speaks when the picture does not show it: `python3 <SKILL_DIR>/scripts/pitch.py src/ep.wav 668.6-670.8` (female ~250-350 Hz, male ~100-160 Hz).
+
+## Deliverables (the user's rules)
+
+For every clip two files and two posts:
+
+- `NAME_Kawa.mp4` — the clip as cut.
+- `NAME_InFlight.mp4` — a unique double so TikTok does not mark two videos with one idea as duplicates: mirrored picture,
+  5 % punch-in, slightly different grade (hue, saturation, gamma), light temporal grain, 2 % faster with the pitch moving with it
+  (new audio fingerprint, lips stay in sync), captions a bit smaller and lower, different encode, metadata stripped.
+  Mirroring flips burnt-in writing (signs, letters, on-screen titles): set `"flip": false` for a clip where readable writing matters.
+  Fine-tune with `"uniq": {"zoom": 1.06, "hue": -5, ...}`.
+- A short unique description and 1-5 tags for EACH file, written into the clip JSON `posts` and saved next to the video as
+  `NAME_Kawa.txt` / `NAME_InFlight.txt`. The two variants of a clip get different wording and a different tag set (a hook question
+  vs a statement, other tags), no two files in the batch share a text or a tag set (check.py enforces it). Russian, 1-2 lines,
+  no spoilers of the punchline, names of the show/characters where they help search.
 
 ## Scene choice (the user's rules)
 
@@ -61,7 +78,8 @@ Who speaks when the picture does not show it: `python3 <SKILL_DIR>/scripts/pitch
 - **Never cut tight to words**: 0.3 s before and after every important phrase. Never cut a line in half.
 - **Cut only real dead air**: empty pauses, silence and static passages longer than 1.5-2 s.
 - **Every join gets a short audio crossfade** (0.12 s, `xfade` in the clip JSON) — no clicks, no chopped breaths.
-- **No added music, SFX, cold-open hook or flash transitions** unless the user asks (clip key `"sfx": true` enables music/SFX).
+- **No added music, SFX, gags, songs, cold-open hook or flash transitions** unless the user asks (clip key `"sfx": true` enables
+  music/SFX). The user adds background music himself; the job is a perfect cut.
 
 ## Picture size
 

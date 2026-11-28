@@ -8,12 +8,14 @@ Checks
   WARN   a jump of more than 25 s between pieces (still the same scene?)
   ERROR  two clips share source time (clips must not overlap or repeat each other)
   WARN   a clip shorter than 45 s
+  ERROR  a variant (Kawa / InFlight) without its own description, more than 5 tags, or a description/tag set
+         repeated in another file (every posted video gets a unique short text and tags)
 """
 import json, os, sys
 
 P = os.environ.get("PROJ", os.getcwd())
 asr = json.load(open(f"{P}/src/ep_asr.json")); words = [w for s in asr for w in s["w"]]
-errors = 0; spans = []
+errors = 0; spans = []; texts = []
 
 def say(kind, name, msg):
     global errors
@@ -43,6 +45,17 @@ for cf in sys.argv[1:]:
     if total < 45: say("WARN", name, f"{total:.1f}s long (target 45-60 s)")
     spans.append((ps[0]["a"], max(p["b"] for p in ps), name))
     print(f"ok    {name}: {len(ps)} pieces, {total:.1f}s, source {ps[0]['a']:.1f}-{spans[-1][1]:.1f}")
+    for var in c.get("variants", ["Kawa", "InFlight"]):
+        post = c.get("posts", {}).get(var)
+        if not post or not post.get("text", "").strip(): say("ERROR", name, f"no description for {var} (posts.{var}.text)"); continue
+        tags = post.get("tags", [])
+        if not tags or len(tags) > 5: say("ERROR", name, f"{var}: {len(tags)} tags (1-5)")
+        if len(post["text"]) > 150: say("WARN", name, f"{var}: description {len(post['text'])} chars, keep it short")
+        texts.append((post["text"].strip().lower(), " ".join(sorted(tags)).lower(), f"{name}_{var}"))
+for i, (t0, g0, n0) in enumerate(texts):
+    for t1, g1, n1 in texts[i + 1:]:
+        if t0 == t1: say("ERROR", f"{n0}+{n1}", "same description")
+        if g0 == g1: say("ERROR", f"{n0}+{n1}", "same tag set")
 spans.sort()
 for (a0, b0, n0), (a1, b1, n1) in zip(spans, spans[1:]):
     if a1 < b0: say("ERROR", f"{n0}+{n1}", f"overlap in source time {a1:.1f}-{min(b0, b1):.1f}")

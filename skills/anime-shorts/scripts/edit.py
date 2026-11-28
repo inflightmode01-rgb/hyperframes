@@ -15,7 +15,10 @@ Piece keys (times in source seconds):
   full        = frame full (whole 16:9 frame letterboxed in the picture)   cap_low  captions under a full-frame card
   impact      [offsets] 2-frame white impact frames      mstop/mresume  silence / bring back the music bed here
 Clip keys: name, aspect (picture w/h, default 0.82), music {file, start, gain, stop:[t_out...], resume:[t_out...], fade_out},
-           fix {asr_word: "replacement"}, drop_words [...]
+           fix {asr_word: "replacement"}, drop_words [...],
+           variants ["Kawa", "InFlight"] -> out/NAME_Kawa.mp4 (original) + out/NAME_InFlight.mp4 (unique double),
+           uniq {flip, zoom, hue, sat, bright, gamma, grain, speed, sub_size, sub_dy} overrides for the double, flip false,
+           posts {"Kawa": {"text": "...", "tags": ["#a", ...]}, "InFlight": {...}} -> out/NAME_VAR.txt (text + up to 5 tags)
 """
 import json, subprocess, sys, os, re, hashlib
 import numpy as np
@@ -219,15 +222,17 @@ while k < len(ev):
 ev = grp
 def ts(t):
     cs = int(round(t * 100)); return f"{cs // 360000}:{cs // 6000 % 60:02d}:{cs // 100 % 60:02d}.{cs % 100:02d}"
-ass = ["[Script Info]", "ScriptType: v4.00+", f"PlayResX: {W}", f"PlayResY: {H}", "WrapStyle: 2", "", "[V4+ Styles]",
-       "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
-       "Style: W,Montserrat ExtraBold,92,&H0028DCFF,&H0028DCFF,&H00000000,&H64000000,0,0,0,0,100,100,0,0,1,6,2,5,40,40,0,1",
-       "", "[Events]", "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text"]
-for k, (t, w, yc) in enumerate(ev):
-    end = min(ev[k + 1][0] if k + 1 < len(ev) else t + 0.6, t + 0.9)
-    end = max(end, t + 0.08)
-    ass.append(f"Dialogue: 0,{ts(t)},{ts(end)},W,,0,0,0,,{{\\pos(540,{yc})\\fscx84\\fscy84\\t(0,70,\\fscx100\\fscy100)}}{w}")
-open(f"{wd}/subs.ass", "w").write("\n".join(ass) + "\n")
+def write_ass(path, size=92, dy=0):
+    ass = ["[Script Info]", "ScriptType: v4.00+", f"PlayResX: {W}", f"PlayResY: {H}", "WrapStyle: 2", "", "[V4+ Styles]",
+           "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
+           f"Style: W,Montserrat ExtraBold,{size},&H0028DCFF,&H0028DCFF,&H00000000,&H64000000,0,0,0,0,100,100,0,0,1,6,2,5,40,40,0,1",
+           "", "[Events]", "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text"]
+    for k, (t, w, yc) in enumerate(ev):
+        end = min(ev[k + 1][0] if k + 1 < len(ev) else t + 0.6, t + 0.9)
+        end = max(end, t + 0.08)
+        ass.append(f"Dialogue: 0,{ts(t)},{ts(end)},W,,0,0,0,,{{\\pos(540,{yc + dy})\\fscx84\\fscy84\\t(0,70,\\fscx100\\fscy100)}}{w}")
+    open(path, "w").write("\n".join(ass) + "\n")
+write_ass(f"{wd}/subs.ass")
 
 # --- SFX placed by measured peak ---
 def peak(fn):
@@ -258,10 +263,38 @@ ch.append("[base][dia]" + "".join(labs) + f"amix=inputs={len(labs)+2}:normalize=
 run(["ffmpeg", "-v", "error", "-y", *inputs, "-filter_complex", ";".join(ch), "-map", "[pre]", "-ar", "48000", f"{wd}/mix_pre.wav"])
 run(["ffmpeg", "-v", "error", "-y", "-i", f"{wd}/mix_pre.wav", "-af", "loudnorm=I=-14:TP=-1.5:LRA=11", "-ar", "48000", f"{wd}/mix.wav"])
 
-out = f"{PROJ}/out/{name}.mp4"
-run(["ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", f"{wd}/vlist.txt", "-i", f"{wd}/mix.wav",
-     "-map", "0:v", "-map", "1:a", "-vf", f"ass={wd}/subs.ass:fontsdir={os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "assets")}",
-     "-c:v", "libx264", "-crf", "16", "-preset", "slow", "-tune", "animation", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k",
-     "-t", f"{TOTAL:.3f}", "-movflags", "+faststart", out])
+# --- final files: the original (suffix Kawa) and a unique double (suffix InFlight) ---
+# The double is the same cut made different enough for TikTok's duplicate detection: mirrored picture, 5 % punch-in,
+# a slightly different grade, light film grain, 2 % faster with the pitch moved with it (new audio fingerprint, still in
+# sync), captions a little smaller and lower, different encode settings, no metadata. Clip key "uniq" overrides any value;
+# "flip": false keeps the picture unmirrored (on-screen writing that must stay readable).
+FONTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "assets")
+UNIQ = {"flip": True, "zoom": 1.05, "hue": 4, "sat": 1.07, "bright": 0.015, "gamma": 0.97, "grain": 5, "speed": 1.02,
+        "sub_size": 86, "sub_dy": 34}
+UNIQ.update(clip.get("uniq", {}))
+if "flip" in clip: UNIQ["flip"] = clip["flip"]
+outs = []
+for var in clip.get("variants", ["Kawa", "InFlight"]):
+    out = f"{PROJ}/out/{name}_{var}.mp4"
+    if var == "Kawa":
+        vf = f"ass={wd}/subs.ass:fontsdir={FONTS}"; af = "anull"; enc = ["-crf", "16", "-preset", "slow"]; dur_out = TOTAL
+    else:
+        u = UNIQ; write_ass(f"{wd}/subs_{var}.ass", u["sub_size"], u["sub_dy"])
+        z = u["zoom"]; zw, zh = int(W * z) // 2 * 2, int(H * z) // 2 * 2
+        vf = ",".join(([] if not u["flip"] else ["hflip"]) + [
+            f"scale={zw}:{zh}:flags=lanczos", f"crop={W}:{H}",
+            f"eq=brightness={u['bright']}:saturation={u['sat']}:gamma={u['gamma']}", f"hue=h={u['hue']}",
+            f"noise=alls={u['grain']}:allf=t", f"ass={wd}/subs_{var}.ass:fontsdir={FONTS}",
+            f"setpts=PTS/{u['speed']}", f"fps={FPS}"])
+        af = f"asetrate={48000 * u['speed']:.0f},aresample=48000,equalizer=f=6000:t=h:w=2000:g=1.5,equalizer=f=120:t=h:w=80:g=-1"
+        enc = ["-crf", "17", "-preset", "medium", "-g", "48"]; dur_out = TOTAL / u["speed"]
+    run(["ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", f"{wd}/vlist.txt", "-i", f"{wd}/mix.wav",
+         "-map", "0:v", "-map", "1:a", "-vf", vf, "-af", af, "-map_metadata", "-1",
+         "-c:v", "libx264", *enc, "-tune", "animation", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k",
+         "-t", f"{dur_out:.3f}", "-movflags", "+faststart", out])
+    post = clip.get("posts", {}).get(var)
+    if post:   # unique description + up to 5 tags for this file
+        open(out[:-4] + ".txt", "w").write(post["text"].strip() + "\n\n" + " ".join(post["tags"][:5]) + "\n")
+    outs.append(out)
 json.dump({"total": TOTAL, "pieces": [[round(p[0], 2), round(p[1], 2)] for p in pos], "sfx": sfx_abs}, open(f"{wd}/timeline.json", "w"))
-print(name, f"{TOTAL:.2f}s", len(segs), "segments", len(ev), "words", len(sfx_abs), "sfx")
+print(name, f"{TOTAL:.2f}s", len(segs), "segments", len(ev), "words", len(sfx_abs), "sfx", "->", ", ".join(os.path.basename(o) for o in outs))
