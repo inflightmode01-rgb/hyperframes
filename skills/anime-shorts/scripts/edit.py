@@ -9,12 +9,13 @@ Piece keys (times in source seconds):
   speed       <1 slow motion (dialogue muted)           freeze seconds of held last frame
   vol         dialogue/source gain (1 = normal, 0.35 = ambience)
   sfx         [[name, offset_in_piece_at_peak, gain_db], ...]
-  nosub       true = no captions for this piece
+  nosub       true = no captions for this piece     zy     punch-in vertical anchor (0 top, 0.5 centre): zoom 1.25 + zy 0 hides burnt-in titles
+  full        whole 16:9 frame letterboxed in the picture (text/UI cards); captions go under it
   impact      [offsets] 2-frame white impact frames      mstop/mresume  silence / bring back the music bed here
 Clip keys: name, aspect (picture w/h, default 0.82), music {file, start, gain, stop:[t_out...], resume:[t_out...], fade_out},
            fix {asr_word: "replacement"}, drop_words [...]
 """
-import json, subprocess, sys, os, re
+import json, subprocess, sys, os, re, hashlib
 import numpy as np
 
 PROJ = os.environ.get("PROJ", os.getcwd())
@@ -94,8 +95,9 @@ for i, q in enumerate(segs):
         n = max(1, round(d / sp * FPS))
         zexpr = f"{z0}+({z1}-{z0})*on/{n}"
         if whip: zexpr = f"if(lt(on,5),({zexpr})*(1.3-0.3*on/5),{zexpr})"   # snap-in over 5 frames
+        zy = q.get("zy", 0.5)   # vertical anchor of the punch-in: 0 = keep the top (cuts burnt-in titles at the bottom)
         f += [f"scale={W*2}:{PH*2}:flags=lanczos",
-              f"zoompan=z='{zexpr}':x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':d=1:s={W}x{PH}:fps={FPS}"]
+              f"zoompan=z='{zexpr}':x='iw/2-iw/zoom/2':y='(ih-ih/zoom)*{zy}':d=1:s={W}x{PH}:fps={FPS}"]
     else:
         f += [f"scale={W}:{PH}:flags=lanczos"]
     if q.get("shake"):
@@ -115,10 +117,17 @@ for i, q in enumerate(segs):
     f += [f"pad={W}:{H}:0:{TOP}:black", "setsar=1", "format=yuv420p"]
     vf = f"{wd}/v{i:03d}.mkv"
     if clip.get("upscale"):   # crop -> Real-ESRGAN anime x4 -> rest of the chain (sharp lines instead of blur)
-        cf_, uf_ = f"{wd}/c{i:03d}.mkv", f"{wd}/u{i:03d}.mkv"
-        run(["ffmpeg", "-v", "error", "-y", "-ss", f"{v:.3f}", "-t", f"{d:.3f}", "-i", SRC, "-an", "-vf", f[0],
-             "-c:v", "libx264", "-crf", "10", "-preset", "veryfast", cf_])
-        run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "upscale.py"), cf_, uf_])
+        # cached by source span + crop: re-renders after edits only upscale the shots that changed
+        key = hashlib.md5(f"{SRC}|{v:.3f}|{d:.3f}|{f[0]}".encode()).hexdigest()[:12]
+        cf_, uf_ = f"{wd}/c{i:03d}.mkv", f"{wd}/up_{key}.mkv"
+        legacy = f"{wd}/u{i:03d}.mkv"
+        if not os.path.exists(uf_) and os.environ.get("ADOPT") and os.path.exists(legacy):
+            os.replace(legacy, uf_)   # one-time: adopt upscales made before the cache existed (same JSON)
+        if not os.path.exists(uf_):
+            run(["ffmpeg", "-v", "error", "-y", "-ss", f"{v:.3f}", "-t", f"{d:.3f}", "-i", SRC, "-an", "-vf", f[0],
+                 "-c:v", "libx264", "-crf", "10", "-preset", "veryfast", cf_])
+            run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "upscale.py"), cf_, uf_ + ".tmp.mkv"])
+            os.replace(uf_ + ".tmp.mkv", uf_)
         g = ["null"] + [x for x in f[1:] if not x.startswith("unsharp")]
         run(["ffmpeg", "-v", "error", "-y", "-i", uf_, "-an", "-vf", ",".join(g),
              "-c:v", "libx264", "-crf", "12", "-preset", "veryfast", "-t", f"{od:.3f}", vf])
@@ -133,9 +142,11 @@ for i, q in enumerate(segs):
          "-af", f"aresample=48000,aformat=channel_layouts=stereo,volume={vol},afade=t=in:st=0:d={XF},"
                 f"afade=t=out:st={max(0, ad-XF):.3f}:d={XF}", af])
     alist_xf.append((af, t_out - (a - a0)))
+    # captions sit mid-picture; on a full-frame card they go under the card so they never cover its text
+    ycap = TOP + PH - (PH - int(W * SH / SW)) // 4 + 10 if q.get("full") else TOP + PH // 2 + 40
     if sp == 1.0 and vol >= 0.8 and not q.get("nosub"):
         for w in words:
-            if a - 0.05 <= w[0] < b - 0.05: subs.append([t_out + max(0.0, w[0] - a), w[2]])
+            if a - 0.05 <= w[0] < b - 0.05: subs.append([t_out + max(0.0, w[0] - a), w[2], ycap])
     if clip.get("sfx", False):   # off by default: the user adds sound and music himself
         if tin == "flash": sfx_abs.append(["cinematic-film-flash", t_out, -16])
         if tin == "whip": sfx_abs.append(["whoosh-2", t_out, -15])
@@ -163,21 +174,21 @@ else:
 fix = clip.get("fix", {}); drop = set(clip.get("drop_words", []))
 def clean(s): return re.sub(r"[^\w\-]+", "", s.strip().lower()).strip("-")
 ev = []
-for k, (t, w) in enumerate(subs):
+for k, (t, w, yc) in enumerate(subs):
     c = clean(w)
     if not c or c in drop: continue
     rep = fix.get(c, c).split()
     nxt = subs[k + 1][0] if k + 1 < len(subs) else t + 0.5
     step = min(nxt - t, 0.9) / max(1, len(rep))
-    ev += [(t + j * step, r) for j, r in enumerate(rep)]
+    ev += [(t + j * step, r, yc) for j, r in enumerate(rep)]
 # group into 1-2 word chunks: join two words when both are short and close in time
 grp = []; k = 0
 while k < len(ev):
-    t0, w0 = ev[k]
-    if k + 1 < len(ev) and len(w0) + len(ev[k + 1][1]) <= 13 and ev[k + 1][0] - t0 < 0.45 and clip.get("words_per_sub", 2) >= 2:
-        grp.append((t0, w0 + " " + ev[k + 1][1])); k += 2
+    t0, w0, y0 = ev[k]
+    if k + 1 < len(ev) and len(w0) + len(ev[k + 1][1]) <= 13 and ev[k + 1][0] - t0 < 0.45 and ev[k + 1][2] == y0 and clip.get("words_per_sub", 2) >= 2:
+        grp.append((t0, w0 + " " + ev[k + 1][1], y0)); k += 2
     else:
-        grp.append((t0, w0)); k += 1
+        grp.append((t0, w0, y0)); k += 1
 ev = grp
 def ts(t):
     cs = int(round(t * 100)); return f"{cs // 360000}:{cs // 6000 % 60:02d}:{cs // 100 % 60:02d}.{cs % 100:02d}"
@@ -185,10 +196,10 @@ ass = ["[Script Info]", "ScriptType: v4.00+", f"PlayResX: {W}", f"PlayResY: {H}"
        "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
        "Style: W,Montserrat ExtraBold,92,&H0028DCFF,&H0028DCFF,&H00000000,&H64000000,0,0,0,0,100,100,0,0,1,6,2,5,40,40,0,1",
        "", "[Events]", "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text"]
-for k, (t, w) in enumerate(ev):
+for k, (t, w, yc) in enumerate(ev):
     end = min(ev[k + 1][0] if k + 1 < len(ev) else t + 0.6, t + 0.9)
     end = max(end, t + 0.08)
-    ass.append(f"Dialogue: 0,{ts(t)},{ts(end)},W,,0,0,0,,{{\\pos(540,{TOP + PH//2 + 40})\\fscx84\\fscy84\\t(0,70,\\fscx100\\fscy100)}}{w}")
+    ass.append(f"Dialogue: 0,{ts(t)},{ts(end)},W,,0,0,0,,{{\\pos(540,{yc})\\fscx84\\fscy84\\t(0,70,\\fscx100\\fscy100)}}{w}")
 open(f"{wd}/subs.ass", "w").write("\n".join(ass) + "\n")
 
 # --- SFX placed by measured peak ---

@@ -68,7 +68,8 @@ SFX names = files in `~/.claude/skills/ghost-editor/library/sfx/` (placed by the
 
 ## Quality
 
-- `"upscale": true` in the clip JSON runs Real-ESRGAN animevideov3 (x4, CPU ~1.4 s per frame: ~30 min per 60 s clip, run in background) on the cropped picture before scaling: clean lines instead of blur on 480p/576p sources. Use it for every final render.
+- `"upscale": true` in the clip JSON runs Real-ESRGAN animevideov3 (x4, CPU ~1.4 s per frame: ~30 min per 60 s clip, run in background) on the cropped picture before scaling: clean lines instead of blur on 480p/576p sources. Use it for every final render. Upscales are cached per shot (`work/NAME/up_*.mkv`), so re-renders after edits only upscale the changed shots.
+- Burnt-in source text (episode title, dub credits) cut in half by the crop looks sloppy: split the shot into its own piece and hide it with `"zoom": [1.25, 1.25], "zy": 0`, or show the whole frame with `"full": true`.
 
 ## Limits
 
