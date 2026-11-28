@@ -1,0 +1,49 @@
+#!/usr/bin/env python3
+"""Hard-rule gate for a batch of clips from one episode. Run before rendering and fix every ERROR.
+Usage: python3 check.py clips/a.json clips/b.json ...
+Checks
+  ERROR  a cut lands inside a word (a line is clipped)
+  WARN   less than `pad` (0.3 s) of air before/after a phrase at a cut
+  ERROR  pieces of one clip go back in time (one clip = one continuous scene, chronological)
+  WARN   a jump of more than 25 s between pieces (still the same scene?)
+  ERROR  two clips share source time (clips must not overlap or repeat each other)
+  WARN   a clip shorter than 45 s
+"""
+import json, os, sys
+
+P = os.environ.get("PROJ", os.getcwd())
+asr = json.load(open(f"{P}/src/ep_asr.json")); words = [w for s in asr for w in s["w"]]
+errors = 0; spans = []
+
+def say(kind, name, msg):
+    global errors
+    errors += kind == "ERROR"
+    print(f"{kind:5} {name}: {msg}")
+
+for cf in sys.argv[1:]:
+    c = json.load(open(cf)); name = c["name"]; pad = c.get("pad", 0.3); ps = c.get("pieces", [])
+    if not ps: say("ERROR", name, "no pieces (run scene2pieces.py)"); continue
+    total = sum((p["b"] - p["a"]) / p.get("speed", 1.0) + p.get("freeze", 0.0) for p in ps)
+    for i, p in enumerate(ps):
+        a, b = p["a"], p["b"]
+        if i and a < ps[i - 1]["b"] - 0.01 and not c.get("allow_reorder"):
+            say("ERROR", name, f"piece {i} at {a:.2f} goes back before {ps[i-1]['b']:.2f}")
+        if i and a - ps[i - 1]["b"] > 25: say("WARN", name, f"jump of {a - ps[i-1]['b']:.0f}s before piece {i} ({a:.1f}): same scene?")
+        if p.get("speed", 1.0) != 1.0 or p.get("vol", 1.0) < 0.8: continue
+        for w in words:
+            if w[0] < a < w[1] - 0.04: say("ERROR", name, f"piece {i} starts inside «{w[2].strip()}» ({w[0]:.2f}-{w[1]:.2f}) at {a:.2f}")
+            if w[0] + 0.04 < b < w[1]: say("ERROR", name, f"piece {i} ends inside «{w[2].strip()}» ({w[0]:.2f}-{w[1]:.2f}) at {b:.2f}")
+        first = next((w for w in words if a <= w[0] < b), None)
+        last = next((w for w in reversed(words) if a < w[1] <= b), None)
+        prev_in = i and abs(ps[i - 1]["b"] - a) < 0.02         # continuous with the previous piece: no real cut
+        if first and first[0] - a < pad - 0.02 and not prev_in and not any(w[1] > a - 0.5 and w[0] < a for w in words):
+            say("WARN", name, f"piece {i}: only {first[0]-a:.2f}s before «{first[2].strip()}»")
+        nxt_in = i + 1 < len(ps) and abs(ps[i + 1]["a"] - b) < 0.02
+        if last and b - last[1] < pad - 0.02 and not nxt_in: say("WARN", name, f"piece {i}: only {b-last[1]:.2f}s after «{last[2].strip()}»")
+    if total < 45: say("WARN", name, f"{total:.1f}s long (target 45-60 s)")
+    spans.append((ps[0]["a"], max(p["b"] for p in ps), name))
+    print(f"ok    {name}: {len(ps)} pieces, {total:.1f}s, source {ps[0]['a']:.1f}-{spans[-1][1]:.1f}")
+spans.sort()
+for (a0, b0, n0), (a1, b1, n1) in zip(spans, spans[1:]):
+    if a1 < b0: say("ERROR", f"{n0}+{n1}", f"overlap in source time {a1:.1f}-{min(b0, b1):.1f}")
+sys.exit(1 if errors else 0)
