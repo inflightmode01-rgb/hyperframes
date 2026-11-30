@@ -55,6 +55,8 @@ for cf in sys.argv[1:]:
         nxt_in = i + 1 < len(ps) and abs(ps[i + 1]["a"] - b) < 0.02
         if last and b - last[1] < pad - 0.02 and not nxt_in: say("WARN", name, f"piece {i}: only {b-last[1]:.2f}s after «{last[2].strip()}»")
     if total < 45: say("WARN", name, f"{total:.1f}s long (target 45-60 s)")
+    if total > 65: say("ERROR", name, f"{total:.1f}s long: over 65 s people swipe away - split the scene into parts (_p1, _p2)")
+    if not c.get("title"): say("WARN", name, "no hook title for the top bar")
     spans.append((ps[0]["a"], max(p["b"] for p in ps), name))
     print(f"ok    {name}: {len(ps)} pieces, {total:.1f}s, source {ps[0]['a']:.1f}-{spans[-1][1]:.1f}")
     for var in c.get("variants", ["Kawa", "InFlight"]):

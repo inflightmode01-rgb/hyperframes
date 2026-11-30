@@ -19,6 +19,8 @@ Clip keys: name, aspect (picture w/h, default 0.82), music {file, start, gain, s
            reframe [[src_t0, src_t1, {"cx": 450} | {"frame": "full"} | {"cx": 470, "cw": 560}]] per-shot framing fixes,
            variants ["Kawa", "InFlight"] -> out/NAME_Kawa.mp4 (original) + out/NAME_InFlight.mp4 (unique double),
            uniq {flip, zoom, hue, sat, bright, gamma, grain, speed, sub_size, sub_dy} overrides for the double, flip false,
+           title "hook line\\nwith *yellow* words" (top bar, whole clip), title_alt (the double's title), part "Часть 1",
+           next "Продолжение — *часть 2*" (bottom bar, last 3 s),
            posts {"Kawa": {"text": "...", "tags": ["#a", ...]}, "InFlight": {...}} -> out/NAME_VAR.txt (text + up to 5 tags)
 """
 import json, subprocess, sys, os, re, hashlib
@@ -233,17 +235,36 @@ while k < len(ev):
 ev = grp
 def ts(t):
     cs = int(round(t * 100)); return f"{cs // 360000}:{cs // 6000 % 60:02d}:{cs // 100 % 60:02d}.{cs % 100:02d}"
-def write_ass(path, size=92, dy=0):
+def bar_text(txt):
+    """'Его назвали *уродом*\\nи выкинули' -> ASS: *word* in yellow, \\n line breaks."""
+    return re.sub(r"\*([^*]+)\*", r"{\\c&H0028DCFF&}\1{\\c&HFFFFFF&}", txt.replace("\n", "\\N"))
+
+def write_ass(path, size=92, dy=0, z=1.0, title=None):
     ass = ["[Script Info]", "ScriptType: v4.00+", f"PlayResX: {W}", f"PlayResY: {H}", "WrapStyle: 2", "", "[V4+ Styles]",
            "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
            f"Style: W,Montserrat ExtraBold,{size},&H0028DCFF,&H0028DCFF,&H00000000,&H64000000,0,0,0,0,100,100,0,0,1,6,2,5,40,40,0,1",
+           "Style: T,Montserrat ExtraBold,60,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,4,0,5,40,40,0,1",
+           "Style: P,Montserrat ExtraBold,46,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,2,0,1,3,0,5,40,40,0,1",
            "", "[Events]", "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text"]
+    # retention: a hook title in the top black bar for the whole clip, the part label in the bottom bar,
+    # and on a part that continues, "продолжение" in the last seconds
+    bar = (H - PH * z) / 2
+    if title:
+        ass.append(f"Dialogue: 1,{ts(0)},{ts(TOTAL / z_speed(z))},T,,0,0,0,,{{\\pos(540,{bar / 2:.0f})}}{bar_text(title)}")
+    part, nxt = clip.get("part"), clip.get("next")
+    if part:
+        end_p = TOTAL / z_speed(z) - (3.0 if nxt else 0)
+        ass.append(f"Dialogue: 1,{ts(0)},{ts(end_p)},P,,0,0,0,,{{\\pos(540,{H - bar / 2:.0f})}}{bar_text(part)}")
+    if nxt:
+        e = TOTAL / z_speed(z)
+        ass.append(f"Dialogue: 1,{ts(e - 3.0)},{ts(e)},P,,0,0,0,,{{\\pos(540,{H - bar / 2:.0f})\\fad(150,0)}}{bar_text(nxt)}")
     for k, (t, w, yc) in enumerate(ev):
         end = min(ev[k + 1][0] if k + 1 < len(ev) else t + 0.6, t + 0.9)
         end = max(end, t + 0.08)
         ass.append(f"Dialogue: 0,{ts(t)},{ts(end)},W,,0,0,0,,{{\\pos(540,{yc + dy})\\fscx84\\fscy84\\t(0,70,\\fscx100\\fscy100)}}{w}")
     open(path, "w").write("\n".join(ass) + "\n")
-write_ass(f"{wd}/subs.ass")
+def z_speed(z): return 1.0   # captions are burnt before the speed change: times stay in clip time
+write_ass(f"{wd}/subs.ass", title=clip.get("title"))
 
 # --- SFX placed by measured peak ---
 def peak(fn):
@@ -290,7 +311,7 @@ for var in clip.get("variants", ["Kawa", "InFlight"]):
     if var == "Kawa":
         vf = f"ass={wd}/subs.ass:fontsdir={FONTS}"; af = "anull"; enc = ["-crf", "16", "-preset", "slow", "-maxrate", "12M", "-bufsize", "24M"]; dur_out = TOTAL
     else:
-        u = UNIQ; write_ass(f"{wd}/subs_{var}.ass", u["sub_size"], u["sub_dy"])
+        u = UNIQ; write_ass(f"{wd}/subs_{var}.ass", u["sub_size"], u["sub_dy"], u["zoom"], clip.get("title_alt", clip.get("title")))
         z = u["zoom"]; zw, zh = int(W * z) // 2 * 2, int(H * z) // 2 * 2
         vf = ",".join(([] if not u["flip"] else ["hflip"]) + [
             f"scale={zw}:{zh}:flags=lanczos", f"crop={W}:{H}",

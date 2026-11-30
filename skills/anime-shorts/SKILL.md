@@ -77,7 +77,22 @@ For every clip two files and two posts:
 - Only 2 strong moments → 2 strong clips. Never pad with a third clip of plain talk.
 - Priority: (1) the hero is underestimated, provoked or cornered, then shows real power or puts the others in their place;
   (2) open conflict, a sharp plot twist, a spectacular fight; (3) a funny or absurd situation with a clear punchline at the end.
-- Length 45-60 s, longer when the scene needs it. Never cut the payoff to hit a length.
+- Length 45-60 s per video, 65 s at most. People swipe away from 90-100 s clips (first episode: ~100 s clips got 100 views on
+  TikTok). A scene that needs more becomes a series: `NAME_p1`, `NAME_p2` (same scene, consecutive, non-overlapping). Never cut
+  the payoff to hit a length and never squeeze a scene until it is crumpled — split it.
+
+## Retention (what makes people watch to the end)
+
+- **The first 1-2 s decide.** Start on a line or a face mid-action, never on an establishing shot or silence. The first spoken
+  line should raise a question (an accusation, a threat, an insult).
+- **Hook title in the top black bar** for the whole clip (`"title"`): one or two short lines that promise the conflict, a key word
+  in yellow (`*word*`), no spoiler of the payoff. The double gets other wording (`"title_alt"`). E.g. «Богиня назвала его
+  _уродом_\nи выкинула на край света».
+- **Series**: `"part": "Часть 1"` in the bottom bar; part 1 ends on the sharpest open moment (a question, a threat, a reveal about to
+  happen) and gets `"next": "Продолжение — *часть 2* ▶"` for its last 3 s. Part 2 starts with one line of context from the end
+  of part 1 at most (no overlap in source time) and its title says what part 1 left open.
+- **End on the payoff and stop**: no fade, no trailing walk-off; a hard end makes the loop restart, which TikTok counts.
+- Descriptions: a question or a provocation, characters and show name in the tags; for parts, «Часть 1» in the text.
 
 ## Hard rules for every clip
 
