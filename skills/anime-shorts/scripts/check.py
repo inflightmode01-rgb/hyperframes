@@ -34,6 +34,15 @@ def say(kind, name, msg):
     errors += kind == "ERROR"
     print(f"{kind:5} {name}: {msg}")
 
+VAD = json.load(open(f"{P}/work/vad.json")) if os.path.exists(f"{P}/work/vad.json") else []
+def speech_near(t):
+    """Distance from a cut to the nearest speech span (0 when inside one)."""
+    d = 9.0
+    for x, y in VAD:
+        if x <= t <= y: return 0.0
+        d = min(d, abs(t - x), abs(t - y))
+    return d
+
 for cf in sys.argv[1:]:
     c = json.load(open(cf)); name = c["name"]; pad = c.get("pad", 0.3); ps = c.get("pieces", [])
     if not ps: say("ERROR", name, "no pieces (run scene2pieces.py)"); continue
@@ -44,9 +53,15 @@ for cf in sys.argv[1:]:
             say("ERROR", name, f"piece {i} at {a:.2f} goes back before {ps[i-1]['b']:.2f}")
         if i and a - ps[i - 1]["b"] > 25: say("WARN", name, f"jump of {a - ps[i-1]['b']:.0f}s before piece {i} ({a:.1f}): same scene?")
         if p.get("speed", 1.0) != 1.0 or p.get("vol", 1.0) < 0.8: continue
+        for t, side in ((a, "starts"), (b, "ends")):
+            if i and side == "starts" and abs(ps[i - 1]["b"] - a) < 0.02: continue      # continuous: no real cut
+            if i + 1 < len(ps) and side == "ends" and abs(ps[i + 1]["a"] - b) < 0.02: continue
+            dn = speech_near(t)
+            if VAD and dn < 0.1:
+                say("ERROR", name, f"piece {i} {side} at {t:.2f} {'inside' if dn == 0 else f'{dn:.2f}s from'} speech (VAD): a word is clipped - run scene2pieces (it snaps cuts) or move the cut")
         for w in words:
-            if w[0] < a < w[1] - 0.04: say("WARN" if quiet_at(a) else "ERROR", name, f"piece {i} starts inside «{w[2].strip()}» ({w[0]:.2f}-{w[1]:.2f}) at {a:.2f}")
-            if w[0] + 0.04 < b < w[1]: say("WARN" if quiet_at(b) else "ERROR", name, f"piece {i} ends inside «{w[2].strip()}» ({w[0]:.2f}-{w[1]:.2f}) at {b:.2f}")
+            if w[0] < a < w[1] - 0.04: say("WARN" if (VAD and speech_near(a) >= 0.1) or quiet_at(a) else "ERROR", name, f"piece {i} starts inside «{w[2].strip()}» ({w[0]:.2f}-{w[1]:.2f}) at {a:.2f}")
+            if w[0] + 0.04 < b < w[1]: say("WARN" if (VAD and speech_near(b) >= 0.1) or quiet_at(b) else "ERROR", name, f"piece {i} ends inside «{w[2].strip()}» ({w[0]:.2f}-{w[1]:.2f}) at {b:.2f}")
         first = next((w for w in words if a <= w[0] < b), None)
         last = next((w for w in reversed(words) if a < w[1] <= b), None)
         prev_in = i and abs(ps[i - 1]["b"] - a) < 0.02         # continuous with the previous piece: no real cut

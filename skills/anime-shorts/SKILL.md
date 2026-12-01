@@ -27,6 +27,11 @@ Project layout: `src/ep.mp4`, `src/ep.wav`, `src/ep_asr.json`, `work/`, `clips/`
    and missing lines. Re-transcribe each such stretch of the chosen scenes with short VAD chunks
    (`vad_parameters={"min_silence_duration_ms": 150-250, "max_speech_duration_s": 5-8}`, audio passed as a float32 array)
    and patch those words into `src/ep_asr.json`.
+   Then `python3 <SKILL_DIR>/scripts/vad.py src/ep.wav` → `work/vad.json`: where anyone actually speaks (Silero VAD, ~1 min).
+   Whisper word starts run 0.2-0.4 s early and it drops short words; cuts placed by words alone clipped words in the second
+   episode («обрывает на полуслове»). scene2pieces snaps every cut into a VAD silence of 0.24 s or more (the 0.12 s crossfade
+   reaches 0.06 s past the cut), check.py fails any cut inside speech. «NO CLEAN CUT near t» = the lines run into each other
+   there: move that beat boundary to another pause, or keep both lines.
 2. **Shots, people, motion, framing**: `/root/cv4/bin/python <SKILL_DIR>/scripts/shots.py` (cuts + anime faces and bodies per shot)
    → `python3 <SKILL_DIR>/scripts/analyze.py 0.82` (`work/motion.npy` + `work/framing.json`: a framing mode per shot, see Framing).
 3. **Pick 2-3 scenes** (Scene choice below). Read the transcript (`python3 <SKILL_DIR>/scripts/words.py 185 275`), then LOOK at the
@@ -87,7 +92,7 @@ For every clip two files and two posts:
   line should raise a question (an accusation, a threat, an insult).
 - **Hook title in the top black bar** for the whole clip (`"title"`): one or two short lines that promise the conflict, a key word
   in yellow (`*word*`), no spoiler of the payoff. The double gets other wording (`"title_alt"`). E.g. «Богиня назвала его
-  _уродом_\nи выкинула на край света».
+  `*уродом*\nи выкинула на край света`».
 - **Series**: `"part": "Часть 1"` in the bottom bar; part 1 ends on the sharpest open moment (a question, a threat, a reveal about to
   happen) and gets `"next": "Продолжение — *часть 2* ▶"` for its last 3 s. Part 2 starts with one line of context from the end
   of part 1 at most (no overlap in source time) and its title says what part 1 left open.

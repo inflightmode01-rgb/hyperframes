@@ -13,6 +13,32 @@ beats = c.get("beats") or [c["scene"]]
 pad = c.get("pad", 0.3); gmin = c.get("gap_min", 1.6); keep = c.get("keep", 0.75); thr = c.get("motion_thr", 1.2)
 asr = json.load(open(f"{P}/src/ep_asr.json")); allw = [w for s in asr for w in s["w"]]
 mo = np.load(f"{P}/work/motion.npy"); fps = float(mo[0]); mo = mo[1:]
+# speech spans from the VAD (vad.py): ground truth for where a word starts and ends (whisper drops short words and
+# smears word edges); without it the ASR words alone decide
+vad = json.load(open(f"{P}/work/vad.json")) if os.path.exists(f"{P}/work/vad.json") else []
+MIN_GAP = 0.24   # a cut needs this much silence around it: the 0.12 s crossfade reaches 0.06 s past the cut on each side
+
+def gaps_near(t, r):
+    """Silent gaps (between VAD spans) within t +- r: (start, end)."""
+    ends = [0.0] + [y for x, y in vad]; starts = [x for x, y in vad] + [1e9]
+    return [(g0, g1) for g0, g1 in zip(ends, starts) if g1 - g0 >= MIN_GAP and g1 > t - r and g0 < t + r]
+
+def snap(t, side):
+    """Move a cut into real silence between lines (a gap of MIN_GAP or more), never into a word. A piece start prefers
+    a gap at or before t (keeps every word it had), a piece end a gap at or after t; the move is at most 0.8 s, else
+    the cut stays and is reported, so the editor picks another cut point."""
+    def place(g):
+        g0, g1 = g
+        if side == "a": return max(g0 + (g1 - g0) / 2, g1 - pad, g0 + 0.12)
+        return min(g1 - (g1 - g0) / 2, g0 + pad, g1 - 0.12)
+    cand = gaps_near(t, 0.8)
+    pref = [g for g in cand if (g[0] <= t if side == "a" else g[1] >= t)]
+    other = [g for g in cand if g not in pref and min(abs(t - g[0]), abs(t - g[1])) < 0.4]
+    for group in (pref, other):
+        if group:
+            return round(place(min(group, key=lambda g: abs(place(g) - t))), 2)
+    unresolved.append(t)
+    return round(t, 2)
 
 def motion(a, b):
     seg = mo[int(a * fps):max(int(a * fps) + 1, int(b * fps))]
@@ -23,6 +49,8 @@ for S, E in beats:
     words = [w for w in allw if w[1] > S and w[0] < E]
     step = 0.04; t = np.arange(S, E, step); speech = np.zeros(len(t), bool)
     for w in words: speech[(t >= w[0] - pad) & (t <= w[1] + pad)] = True
+    for x, y in vad:
+        if y > S and x < E: speech[(t >= x - pad) & (t <= y + pad)] = True
     keepmask = np.ones(len(t), bool); i = 0
     while i < len(t):
         if speech[i]: i += 1; continue
@@ -41,5 +69,17 @@ for S, E in beats:
         a, b = round(float(t[i]), 2), round(float(min(t[j - 1] + step, E)), 2)
         if b - a >= 0.3: allp.append({"a": a, "b": b})
         i = j
+moved = []; unresolved = []
+if vad:
+    for p in allp:
+        for k in ("a", "b"):
+            n = snap(p[k], k)
+            if abs(n - p[k]) > 0.25: moved.append(f"{k} {p[k]:.2f}->{n:.2f}")
+            p[k] = n
+    allp = [p for p in allp if p["b"] - p["a"] >= 0.3]
+    for p, q in zip(allp, allp[1:]):   # snapping can make neighbours touch: merge them
+        if q["a"] <= p["b"]: q["a"] = p["b"]
+if moved: print("cuts moved into silence (check they still fit the story):", ", ".join(moved))
+if unresolved: print("NO CLEAN CUT near", ", ".join(f"{t:.2f}" for t in unresolved), "- speech runs on there: move that beat boundary")
 c["pieces"] = allp; json.dump(c, open(cf, "w"), ensure_ascii=False, indent=0)
 print(f"{len(allp)} pieces, {sum(p['b'] - p['a'] for p in allp):.1f}s kept")
