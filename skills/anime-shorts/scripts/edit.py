@@ -19,6 +19,7 @@ Clip keys: name, aspect (picture w/h, default 0.82), music {file, start, gain, s
            reframe [[src_t0, src_t1, {"cx": 450} | {"frame": "full"} | {"cx": 470, "cw": 560}]] per-shot framing fixes,
            variants ["Kawa", "InFlight"] -> out/NAME_Kawa.mp4 (original) + out/NAME_InFlight.mp4 (unique double),
            uniq {flip, zoom, hue, sat, bright, gamma, grain, speed, sub_size, sub_dy} overrides for the double, flip false,
+           notes [[src_t0, src_t1, "Нелюдям вход запрещён"]] translate on-screen writing (boxed, picture bottom),
            title "hook line\\nwith *yellow* words" (top bar, whole clip), title_alt (the double's title), part "Часть 1",
            next "Продолжение — *часть 2*" (bottom bar, last 3 s),
            posts {"Kawa": {"text": "...", "tags": ["#a", ...]}, "InFlight": {...}} -> out/NAME_VAR.txt (text + up to 5 tags)
@@ -114,6 +115,8 @@ for p in clip["pieces"]:
         segs.append(q)
 
 vlist, alist, alist_xf, t_out, subs, sfx_abs, pos, mstops, mresumes = [], [], [], 0.0, [], [], [], [], []
+GRADE = clip.get("grade", {})   # dark episode: {"gamma": 1.15, "bright": 0.03} lifts it; the first 2 s must not be a dark screen
+notes_ev = []   # on-screen writing translated for the viewer (a sign, a letter): clip "notes" [[src_t0, src_t1, "text"]]
 for i, q in enumerate(segs):
     a, b, v = q["a"], q["b"], q["v"]; d = b - a
     sp = q.get("speed", 1.0); fz = q.get("freeze", 0.0)
@@ -147,7 +150,7 @@ for i, q in enumerate(segs):
         amp = f"(between(t,{s0},{s0+sd})*18*exp(-4*(t-{s0})))"
         f += [f"scale={int(W*1.05)//2*2}:{int(PH*1.05)//2*2}",
               f"crop={W}:{PH}:x='(iw-ow)/2+{amp}*sin(t*71)':y='(ih-oh)/2+{amp}*cos(t*53)'"]
-    f += ["unsharp=5:5:0.5:5:5:0.0", "eq=contrast=1.05:saturation=1.12"]
+    f += ["unsharp=5:5:0.5:5:5:0.0", f"eq=contrast={1.05 * GRADE.get('contrast', 1):.3f}:saturation={1.12 * GRADE.get('sat', 1):.3f}:brightness={GRADE.get('bright', 0)}:gamma={GRADE.get('gamma', 1)}"]
     for o in q.get("impact", []):   # 2-frame white impact frame at offset o (output seconds inside the piece)
         f += [f"drawbox=x=0:y=0:w=iw:h=ih:color=white@0.9:t=fill:enable='between(t,{o},{o+0.067})'"]
     if fz > 0: f += [f"tpad=stop_mode=clone:stop_duration={fz}"]
@@ -187,6 +190,9 @@ for i, q in enumerate(segs):
     # captions sit mid-picture; on a full-frame card they go under the card so they never cover its text
     # captions sit in the centre of the picture; "cap_low" moves them under a full-frame text card
     ycap = TOP + PH - (PH - int(W * SH / SW)) // 4 + 10 if q.get("cap_low") else TOP + PH // 2 + 40
+    for n0, n1, ntxt in clip.get("notes", []):
+        o0, o1 = max(n0, v), min(n1, v + d)
+        if o1 - o0 > 0.1: notes_ev.append([t_out + (o0 - v) / sp, t_out + (o1 - v) / sp, ntxt])
     if sp == 1.0 and vol >= 0.8 and not q.get("nosub"):
         for w in words:
             if a - 0.05 <= w[0] < b - 0.05: subs.append([t_out + max(0.0, w[0] - a), w[2], ycap])
@@ -245,6 +251,7 @@ def write_ass(path, size=92, dy=0, z=1.0, title=None):
            f"Style: W,Montserrat ExtraBold,{size},&H0028DCFF,&H0028DCFF,&H00000000,&H64000000,0,0,0,0,100,100,0,0,1,6,2,5,40,40,0,1",
            "Style: T,Montserrat ExtraBold,60,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,4,0,5,40,40,0,1",
            "Style: P,Montserrat ExtraBold,46,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,2,0,1,3,0,5,40,40,0,1",
+           "Style: N,Montserrat ExtraBold,50,&H00FFFFFF,&H00FFFFFF,&H00000000,&H90000000,0,0,0,0,100,100,0,0,3,12,0,5,40,40,0,1",
            "", "[Events]", "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text"]
     # retention: a hook title in the top black bar for the whole clip, the part label in the bottom bar,
     # and on a part that continues, "продолжение" in the last seconds
@@ -255,6 +262,8 @@ def write_ass(path, size=92, dy=0, z=1.0, title=None):
     if part:
         end_p = TOTAL / z_speed(z) - (3.0 if nxt else 0)
         ass.append(f"Dialogue: 1,{ts(0)},{ts(end_p)},P,,0,0,0,,{{\\pos(540,{H - bar / 2:.0f})}}{bar_text(part)}")
+    for n0, n1, ntxt in notes_ev:   # translation of on-screen writing: boxed, near the bottom of the picture
+        ass.append(f"Dialogue: 2,{ts(n0)},{ts(n1)},N,,0,0,0,,{{\\pos(540,{H - bar - 110:.0f})}}{bar_text(ntxt)}")
     if nxt:
         e = TOTAL / z_speed(z)
         ass.append(f"Dialogue: 1,{ts(e - 3.0)},{ts(e)},P,,0,0,0,,{{\\pos(540,{H - bar / 2:.0f})\\fad(150,0)}}{bar_text(nxt)}")

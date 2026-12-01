@@ -42,6 +42,8 @@ def snap(t, side):
     unresolved.append(t)
     return round(t, 2)
 
+SHOTCUTS = sorted({x["a"] for x in json.load(open(f"{P}/work/shots.json"))}) if os.path.exists(f"{P}/work/shots.json") else []
+
 def motion(a, b):
     seg = mo[int(a * fps):max(int(a * fps) + 1, int(b * fps))]
     return float(np.percentile(seg, 75)) if len(seg) else 0.0
@@ -60,7 +62,12 @@ for S, E in beats:
         while j < len(t) and not speech[j]: j += 1
         a, b = t[i], t[min(j, len(t) - 1)]
         if b - a > gmin and motion(a, b) < thr:
-            keepmask[(t >= a + keep) & (t < b - keep)] = False
+            r0, r1 = a + keep, b - keep
+            inner = [c for c in SHOTCUTS if r0 <= c <= r1]
+            # cut whole shots only (from one camera cut to another): a cut inside a moving shot is a visible jump
+            # («собиралась есть — и резко ест»). A held, static frame may be shortened anywhere.
+            if len(inner) >= 2: keepmask[(t >= inner[0]) & (t < inner[-1])] = False
+            elif motion(r0, r1) < thr / 4: keepmask[(t >= r0) & (t < r1)] = False
         i = j
     for d0, d1 in c.get("drop", []): keepmask[(t >= d0) & (t < d1)] = False
     i = 0

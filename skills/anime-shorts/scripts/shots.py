@@ -7,8 +7,11 @@ arm, weapon or spell reaches far outside the face box.
 import cv2, json, re, os, subprocess, tempfile
 SRC = os.environ.get("SRC", "src/ep.mp4"); os.makedirs("work", exist_ok=True)
 if not os.path.exists("work/scenes.txt"):
-    subprocess.run(["ffmpeg", "-v", "error", "-i", SRC, "-vf", "scale=256:144,select='gt(scene,0.28)',metadata=print:file=work/scenes.txt", "-an", "-f", "null", "-"], check=True)
-cuts = [0.0] + [float(x) for x in re.findall(r"pts_time:([\d.]+)", open("work/scenes.txt").read())]
+    # 0.15: dark anime scenes change little between shots; 0.28 missed two cuts in three (one crop over several shots)
+    subprocess.run(["ffmpeg", "-v", "error", "-i", SRC, "-vf", "scale=256:144,select='gt(scene,0.15)',metadata=print:file=work/scenes.txt", "-an", "-f", "null", "-"], check=True)
+cuts = [0.0]
+for x in re.findall(r"pts_time:([\d.]+)", open("work/scenes.txt").read()):
+    if float(x) - cuts[-1] >= 0.3: cuts.append(float(x))   # flashes and smears give twin cuts: keep the first
 cap = cv2.VideoCapture(SRC); dur = cap.get(cv2.CAP_PROP_FRAME_COUNT) / cap.get(cv2.CAP_PROP_FPS)
 cuts.append(dur)
 try:

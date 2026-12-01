@@ -32,7 +32,9 @@ Project layout: `src/ep.mp4`, `src/ep.wav`, `src/ep_asr.json`, `work/`, `clips/`
    episode («обрывает на полуслове»). scene2pieces snaps every cut into a VAD silence of 0.24 s or more (the 0.12 s crossfade
    reaches 0.06 s past the cut), check.py fails any cut inside speech. «NO CLEAN CUT near t» = the lines run into each other
    there: move that beat boundary to another pause, or keep both lines.
-2. **Shots, people, motion, framing**: `/root/cv4/bin/python <SKILL_DIR>/scripts/shots.py` (cuts + anime faces and bodies per shot)
+2. **Shots, people, motion, framing** (scene threshold 0.15: at 0.28 dark scenes lost two cuts in three and one crop covered
+   several shots; scene2pieces now removes pauses only as whole shots, never mid-shot, so no «she reaches for food — jump —
+   she is eating»; shorten a moving shot by ending a beat inside it and starting the next beat on a new shot): `/root/cv4/bin/python <SKILL_DIR>/scripts/shots.py` (cuts + anime faces and bodies per shot)
    → `python3 <SKILL_DIR>/scripts/analyze.py 0.82` (`work/motion.npy` + `work/framing.json`: a framing mode per shot, see Framing).
 3. **Pick 2-3 scenes** (Scene choice below). Read the transcript (`python3 <SKILL_DIR>/scripts/words.py 185 275`), then LOOK at the
    pictures (`python3 <SKILL_DIR>/scripts/shotsheet.py 150 275 work/ss.png`): hits, spells and gags live in the pictures, not the transcript.
@@ -49,14 +51,24 @@ Project layout: `src/ep.mp4`, `src/ep.wav`, `src/ep_asr.json`, `work/`, `clips/`
 6. **Render**: `python3 <SKILL_DIR>/scripts/edit.py clips/NAME.json` → `out/NAME_Kawa.mp4` (the clip) + `out/NAME_InFlight.mp4`
    (its unique double) + a `.txt` per file with its description and tags (see Deliverables). Review drafts with
    `"variants": ["Kawa"]` and no upscale; final renders with `"upscale": true` (background, cached per shot).
-7. **Review every clip** before handing it over:
+7. **Review every shot's framing on the source**: `python3 <SKILL_DIR>/scripts/framesheet.py clips/NAME.json work/fs.png 5` draws
+   the crop each shot will get on its 16:9 source frame. Go tile by tile: is a face cut in half, the food or the object the
+   line is about outside, the one who speaks outside, a sign the scene turns on outside? Fix with `reframe` (a wider `cw`, or
+   `"frame": "full"`). Mix tight crops and wider shots like an editor: a wide shot when the room, two people or an action matter,
+   a crop for a face and its reaction. Translate on-screen writing the viewer must read (a Japanese sign «亜人立ち入り禁止») with
+   `"notes": [[t0, t1, "«Нелюдям вход запрещён»"]]` and show the sign whole.
+8. **Review every clip** before handing it over:
    - framing: `ffmpeg -i out/NAME.mp4 -vf "fps=2,scale=120:213,tile=20x5" -frames:v 1 sheet.png` and read it; compare doubtful shots
      with the source frame (`shotsheet.py`). Is the thing the scene is about (weapon, spell, hit, the other character) in the picture?
    - words: re-transcribe the output (`asr.py out/NAME.mp4 /tmp/x.json small ru`) and compare with the source lines: nothing clipped.
      The `small` model mishears; confirm a suspected clipped word with `quiet.py` and the large model on that span before changing a cut.
    - captions: read the whole caption text (`grep Dialogue work/NAME/subs.ass | sed 's/.*}//'`) like a proofreader: misheard words
      («от ремья» → «отребье»), lost words at cuts, names. Fix with `fix`, `drop_words` or `texts`.
-   - story: would someone who never saw the show understand who, why, what happened and how it ended?
+   - story: would someone who never saw the show understand who, why, what happened and how it ended? Every kept line serves
+     the clip's one thread; a line that starts another topic («С вас девять медяков») goes, even inside the scene.
+   - captions for every voice: screams, crying and a quiet voice under the score are missed by whisper and even by the VAD
+     (a girl's «Не умирай!» over battle music). Listen for long caption-less stretches with speech in them: transcribe those
+     seconds raw (`vad_filter=False`, 6-7 s windows) or with `python3 <SKILL_DIR>/scripts/reasr.py T0 T1`, and add the lines.
      Fix, re-render, then deliver each clip as its own file.
 
 Who speaks when the picture does not show it: `python3 <SKILL_DIR>/scripts/pitch.py src/ep.wav 668.6-670.8` (female ~250-350 Hz, male ~100-160 Hz).

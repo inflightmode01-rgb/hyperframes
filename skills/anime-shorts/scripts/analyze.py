@@ -105,8 +105,14 @@ for s, A in zip(shots, acc):
             strong = False
     # 1. close-up / medium close-up: the face is the shot; crop on it (a face wider than the crop is cropped, never shrunk)
     if faces and big >= CW * 0.45 and not act:
-        c = (fs[0] + fs[1]) / 2 if fs[1] - fs[0] <= CW else max(faces, key=lambda f: f[3])[1]
-        e.update(mode="crop", cx=c, why=f"close-up, {len(faces)} face(s)"); out.append(e); continue
+        main = max(faces, key=lambda f: f[3]); mw = main[3] * 1.2
+        if fs[1] - fs[0] <= CW:
+            e.update(mode="crop", cx=(fs[0] + fs[1]) / 2, why=f"close-up, {len(faces)} face(s)")
+        elif mw > CW * 1.02:   # one face wider than the vertical crop: step back so the whole face is in (never half a face)
+            e.update(mode="fit", cx=main[1], cw=min(SW, mw * 1.05), why="close-up wider than the crop -> whole face")
+        else:
+            e.update(mode="crop", cx=main[1], why=f"close-up, {len(faces)} face(s), main face")
+        out.append(e); continue
     # 2. who is in the shot: main faces, plus the bodies that belong to them (a pose, a weapon, a raised hand)
     boxes = list(fbox)
     ppl = [p for p in s.get("people", []) if p[3] >= 0.5 and p[2] - p[1] < CW * 1.4]   # whole-frame boxes say nothing
