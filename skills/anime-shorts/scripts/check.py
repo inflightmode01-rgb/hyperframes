@@ -70,7 +70,8 @@ for cf in sys.argv[1:]:
         nxt_in = i + 1 < len(ps) and abs(ps[i + 1]["a"] - b) < 0.02
         if last and b - last[1] < pad - 0.02 and not nxt_in: say("WARN", name, f"piece {i}: only {b-last[1]:.2f}s after «{last[2].strip()}»")
     if total < 45: say("WARN", name, f"{total:.1f}s long (target 45-60 s)")
-    if total > 65: say("ERROR", name, f"{total:.1f}s long: over 65 s people swipe away - split the scene into parts (_p1, _p2)")
+    if total > 60: say("ERROR", name, f"{total:.1f}s long: over 60 s people swipe away - cut to 45-55 s or split into parts (_p1, _p2)")
+    elif total > 55: say("WARN", name, f"{total:.1f}s: 45-55 s keeps 80-100 % retention easier")
     if not c.get("title"): say("WARN", name, "no hook title for the top bar")
     spans.append((ps[0]["a"], max(p["b"] for p in ps), name))
     print(f"ok    {name}: {len(ps)} pieces, {total:.1f}s, source {ps[0]['a']:.1f}-{spans[-1][1]:.1f}")
@@ -80,6 +81,12 @@ for cf in sys.argv[1:]:
         tags = post.get("tags", [])
         if not tags or len(tags) > 5: say("ERROR", name, f"{var}: {len(tags)} tags (1-5)")
         if len(post["text"]) > 150: say("WARN", name, f"{var}: description {len(post['text'])} chars, keep it short")
+        if "?" not in post["text"]: say("WARN", name, f"{var}: no question in the description - questions bring comments")
+        if not post.get("yt"): say("WARN", name, f"{var}: no YouTube title (posts.{var}.yt)")
+        # the show's name, its characters and its hashtags give the answer to «что за аниме?» - that question is the comment
+        for bad in c.get("show_words", []):
+            hit = [x for x in [post["text"], post.get("yt", "")] + tags if bad.lower() in x.lower()]
+            if hit: say("ERROR", name, f"{var}: «{bad}» names the show/character ({hit[0][:40]}) - keep it out so people ask in comments")
         texts.append((post["text"].strip().lower(), " ".join(sorted(tags)).lower(), f"{name}_{var}"))
 for i, (t0, g0, n0) in enumerate(texts):
     for t1, g1, n1 in texts[i + 1:]:

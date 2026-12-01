@@ -326,7 +326,11 @@ for var in clip.get("variants", ["Kawa", "InFlight"]):
          "-t", f"{dur_out:.3f}", "-movflags", "+faststart", out])
     post = clip.get("posts", {}).get(var)
     if post:   # unique description + up to 5 tags for this file
-        open(out[:-4] + ".txt", "w").write(post["text"].strip() + "\n\n" + " ".join(post["tags"][:5]) + "\n")
+        txt = ["TikTok:", post["text"].strip() + " " + " ".join(post["tags"][:5]), "",
+               "YouTube Shorts (заголовок):", post.get("yt", post["text"]).strip(), "",
+               "YouTube Shorts (описание):", " ".join(post["tags"][:5])]
+        if clip.get("when"): txt += ["", "Когда выкладывать: " + clip["when"]]
+        open(out[:-4] + ".txt", "w").write("\n".join(txt) + "\n")
     outs.append(out)
 json.dump({"total": TOTAL, "pieces": [[round(p[0], 2), round(p[1], 2)] for p in pos], "sfx": sfx_abs}, open(f"{wd}/timeline.json", "w"))
 print(name, f"{TOTAL:.2f}s", len(segs), "segments", len(ev), "words", len(sfx_abs), "sfx", "->", ", ".join(os.path.basename(o) for o in outs))

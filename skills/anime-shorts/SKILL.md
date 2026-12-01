@@ -71,8 +71,8 @@ For every clip two files and two posts:
   (new audio fingerprint, lips stay in sync), captions a bit smaller and lower, different encode, metadata stripped.
   Mirroring flips burnt-in writing (signs, letters, on-screen titles): set `"flip": false` for a clip where readable writing matters.
   Fine-tune with `"uniq": {"zoom": 1.06, "hue": -5, ...}`.
-- A short unique description and 1-5 tags for EACH file, written into the clip JSON `posts` and saved next to the video as
-  `NAME_Kawa.txt` / `NAME_InFlight.txt`. The two variants of a clip get different wording and a different tag set (a hook question
+- A short unique description, a YouTube title and 1-5 tags for EACH file, written into the clip JSON `posts`
+  (`{"text", "yt", "tags"}`) and saved next to the video as `NAME_Kawa.txt` / `NAME_InFlight.txt` with the posting time. The two variants of a clip get different wording and a different tag set (a hook question
   vs a statement, other tags), no two files in the batch share a text or a tag set (check.py enforces it). Russian, 1-2 lines,
   no spoilers of the punchline, names of the show/characters where they help search.
 
@@ -88,16 +88,24 @@ For every clip two files and two posts:
 
 ## Retention (what makes people watch to the end)
 
-- **The first 1-2 s decide.** Start on a line or a face mid-action, never on an establishing shot or silence. The first spoken
-  line should raise a question (an accusation, a threat, an insult).
-- **Hook title in the top black bar** for the whole clip (`"title"`): one or two short lines that promise the conflict, a key word
-  in yellow (`*word*`), no spoiler of the payoff. The double gets other wording (`"title_alt"`). E.g. «Богиня назвала его
-  `*уродом*\nи выкинула на край света`».
-- **Series**: `"part": "Часть 1"` in the bottom bar; part 1 ends on the sharpest open moment (a question, a threat, a reveal about to
-  happen) and gets `"next": "Продолжение — *часть 2* ▶"` for its last 3 s. Part 2 starts with one line of context from the end
-  of part 1 at most (no overlap in source time) and its title says what part 1 left open.
-- **End on the payoff and stop**: no fade, no trailing walk-off; a hard end makes the loop restart, which TikTok counts.
-- Descriptions: a question or a provocation, characters and show name in the tags; for parts, «Часть 1» in the text.
+Results so far (3-day-old accounts): ~100 s clips stalled at 100 views on TikTok; 60 s «Часть 1» with an intriguing
+description reached 5.3K; Shorts sit at 1.2-1.9K per clip. Both platforms score a test audience: TikTok weighs full watches and
+rewatches most, then shares and saves, then comments, likes least; Shorts weighs «viewed vs swiped away» (first 2-3 s) and
+average percentage viewed.
+
+- **Length 45-55 s** (check.py warns over 55, fails over 60). Shorter clips reach 80-100 % retention and 25 %+ full watches.
+  A scene that needs more becomes parts.
+- **The first 1-2 s decide.** Start on the hook line itself (an accusation, a threat, «Именно он твоих родителей убил»), never on
+  an establishing shot, a walk or silence. Context comes after the hook, not before.
+- **Hook title in the top black bar** (`"title"`), key word in yellow, no spoiler; other wording for the double (`"title_alt"`).
+- **Series**: `"part"` label, part 1 ends on the sharpest open moment with `"next"`; part 2 opens on what part 1 left open.
+- **End on the payoff and stop**: a hard end makes the loop restart, which counts as a rewatch.
+- **Never name the show** in descriptions, YouTube titles or tags, nor its characters (`"show_words"` in the clip JSON makes
+  check.py enforce it): «что за аниме?» is the comment that pushes the clip. Generic tags: #аниме #исекай #анименарезки
+  #анимемоменты plus one mood tag. Every description ends with a question to the viewer.
+- **YouTube title** (`posts.VAR.yt`): the same hook phrase that works on TikTok, not the show's name.
+- **Schedule** (`"when"`, written into the .txt): 20:00-21:00 local; part 2 the next day at the same time, never 2 hours after
+  part 1; one clip per evening per platform.
 
 ## Hard rules for every clip
 
