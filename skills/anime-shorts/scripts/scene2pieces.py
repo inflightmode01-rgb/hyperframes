@@ -28,9 +28,11 @@ def snap(t, side):
     a gap at or before t (keeps every word it had), a piece end a gap at or after t; the move is at most 0.8 s, else
     the cut stays and is reported, so the editor picks another cut point."""
     def place(g):
-        g0, g1 = g
-        if side == "a": return max(g0 + (g1 - g0) / 2, g1 - pad, g0 + 0.12)
-        return min(g1 - (g1 - g0) / 2, g0 + pad, g1 - 0.12)
+        g0, g1 = g; air = min(pad, (g1 - g0) / 2)
+        if g0 < t < g1:   # already in silence: stay put, just keep `air` from the speech on the kept side
+            return min(t, g1 - air, g1 - 0.12) if side == "a" else max(t, g0 + air, g0 + 0.12)
+        if side == "a": return max(g1 - air, g0 + 0.12)   # cut sits `air` before the first kept word
+        return min(g0 + air, g1 - 0.12)                     # cut sits `air` after the last kept word
     cand = gaps_near(t, 0.8)
     pref = [g for g in cand if (g[0] <= t if side == "a" else g[1] >= t)]
     other = [g for g in cand if g not in pref and min(abs(t - g[0]), abs(t - g[1])) < 0.4]
