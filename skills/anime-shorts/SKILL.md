@@ -107,6 +107,19 @@ average percentage viewed.
 
 - **Length 45-55 s** (check.py warns over 55, fails over 60). Shorter clips reach 80-100 % retention and 25 %+ full watches.
   A scene that needs more becomes parts.
+- **Pace like the channels that win** (four reference clips with 100K+ likes, measured): a cut every 1-2 s, no pause longer
+  than 0.5 s anywhere (one held reaction of <= 1 s at the payoff), the first line already raises a question («Я переродилась…»,
+  «Ну хорошо, продемонстрирую свои способности»), 35-50 s. Viewers said our clips had «скучные длинные места» and the important
+  moment came at the end where many never get: pick moments with conflict, action or a turn, cut set-up talk to the bone,
+  and put the payoff by 70 % of the clip at the latest.
+- **Cold open** (`"cold_open": [t0, t1]`, 2-3 s of the strongest moment of the same scene, with its line): it plays first, then a
+  white flash, then the scene from its start; the moment plays again in its place. It answers «why should I stay».
+- **Phone-safe layout** (measured on a Samsung A55 screenshot in TikTok): TikTok fills the screen height and crops ~45 px per
+  side; y 0-215 sit under the status bar and the tabs, y > 1600 under the nickname and the description, x > 905 (y 1040-1750)
+  under the buttons. So: hook title bottom-anchored just above the picture (y ~230-390), picture 1080x1190 at y 410-1600 (wider
+  than 4:5: more of the scene, fewer cut faces), «ЧАСТЬ N» plate inside the picture 90 px from the left edge, captions at 45 %
+  of the picture height, «Продолжение» 110 px above the picture bottom, nothing below 1600. `"layout": {"top", "height"}` overrides;
+  analyze.py defaults to this picture's aspect (0.9076).
 - **The first 1-2 s decide.** Start on the hook line itself (an accusation, a threat, «Именно он твоих родителей убил»), never on
   an establishing shot, a walk or silence. Context comes after the hook, not before.
 - **Hook title in the top black bar** (`"title"`), key word in yellow, no spoiler; other wording for the double (`"title_alt"`).

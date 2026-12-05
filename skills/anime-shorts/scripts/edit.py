@@ -35,9 +35,14 @@ clip = json.load(open(sys.argv[1])); name = clip["name"]
 _w, _h, _r = subprocess.check_output(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height,r_frame_rate", "-of", "csv=p=0", SRC]).decode().strip().split(",")[:3]
 SW, SH = int(_w), int(_h)
 FPS = clip.get("fps") or round(eval(_r), 3)   # keep the source cadence (24 fps anime -> no judder)
-PH = int(round(W / clip.get("aspect", 0.82) / 2) * 2)
+# Layout measured on a phone (Samsung A55, TikTok): the app fills the height and crops ~4 % per side; the top ~215 px sit
+# under the status bar and the «Подписки / Рекомендации» tabs, the bottom ~320 px under the nickname and description, the
+# right column x > 905 (y 1040-1750) under the buttons. So: hook title 230-390, picture 410-1600, nothing below 1600.
+LAYOUT = {"top": 410, "height": 1190}
+LAYOUT.update(clip.get("layout", {}))
+PH = int(LAYOUT["height"]) // 2 * 2
 CW = int(round(SH * W / PH / 2) * 2)
-TOP = (H - PH) // 2
+TOP = int(LAYOUT["top"])
 shots = json.load(open(f"{PROJ}/work/shots.json"))
 asr = json.load(open(f"{PROJ}/src/ep_asr.json"))
 words = [w for s in asr for w in s["w"]]
@@ -189,7 +194,7 @@ for i, q in enumerate(segs):
     alist_xf.append((af, t_out - (a - a0)))
     # captions sit mid-picture; on a full-frame card they go under the card so they never cover its text
     # captions sit in the centre of the picture; "cap_low" moves them under a full-frame text card
-    ycap = TOP + PH - (PH - int(W * SH / SW)) // 4 + 10 if q.get("cap_low") else TOP + PH // 2 + 40
+    ycap = TOP + PH - (PH - int(W * SH / SW)) // 4 + 10 if q.get("cap_low") else TOP + int(PH * 0.45)   # a little above centre: the button column starts at y ~1040
     for n0, n1, ntxt in clip.get("notes", []):
         o0, o1 = max(n0, v), min(n1, v + d)
         if o1 - o0 > 0.1: notes_ev.append([t_out + (o0 - v) / sp, t_out + (o1 - v) / sp, ntxt])
@@ -249,24 +254,28 @@ def write_ass(path, size=92, dy=0, z=1.0, title=None):
     ass = ["[Script Info]", "ScriptType: v4.00+", f"PlayResX: {W}", f"PlayResY: {H}", "WrapStyle: 2", "", "[V4+ Styles]",
            "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
            f"Style: W,Montserrat ExtraBold,{size},&H0028DCFF,&H0028DCFF,&H00000000,&H64000000,0,0,0,0,100,100,0,0,1,6,2,5,40,40,0,1",
-           "Style: T,Montserrat ExtraBold,60,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,4,0,5,40,40,0,1",
-           "Style: P,Montserrat ExtraBold,46,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,2,0,1,3,0,5,40,40,0,1",
+           "Style: T,Montserrat ExtraBold,62,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,4,0,2,60,60,0,1",
+           "Style: P,Montserrat ExtraBold,44,&H0028DCFF,&H0028DCFF,&HB4000000,&H00000000,0,0,0,0,100,100,2,0,3,10,0,7,40,40,0,1",
+           "Style: X,Montserrat ExtraBold,48,&H00FFFFFF,&H00FFFFFF,&HB4000000,&H00000000,0,0,0,0,100,100,0,0,3,14,0,5,40,40,0,1",
            "Style: N,Montserrat ExtraBold,50,&H00FFFFFF,&H00FFFFFF,&H00000000,&H90000000,0,0,0,0,100,100,0,0,3,12,0,5,40,40,0,1",
            "", "[Events]", "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text"]
+    # the part plate sits 90 px in: TikTok crops ~45 px per side on tall phones
     # retention: a hook title in the top black bar for the whole clip, the part label in the bottom bar,
     # and on a part that continues, "продолжение" in the last seconds
-    bar = (H - PH * z) / 2
+    def zy(y): return H / 2 + (y - H / 2) * z      # the double zooms the whole frame around its centre before the text
+    def zx(x): return W / 2 + (x - W / 2) * z
+    ptop, pbot = zy(TOP), zy(TOP + PH)
     if title:
-        ass.append(f"Dialogue: 1,{ts(0)},{ts(TOTAL / z_speed(z))},T,,0,0,0,,{{\\pos(540,{bar / 2:.0f})}}{bar_text(title)}")
+        ass.append(f"Dialogue: 1,{ts(0)},{ts(TOTAL / z_speed(z))},T,,0,0,0,,{{\\pos(540,{ptop - 22:.0f})}}{bar_text(title)}")
     part, nxt = clip.get("part"), clip.get("next")
     if part:
         end_p = TOTAL / z_speed(z) - (3.0 if nxt else 0)
-        ass.append(f"Dialogue: 1,{ts(0)},{ts(end_p)},P,,0,0,0,,{{\\pos(540,{H - bar / 2:.0f})}}{bar_text(part)}")
+        ass.append(f"Dialogue: 1,{ts(0)},{ts(end_p)},P,,0,0,0,,{{\\pos({90:.0f},{ptop + 30:.0f})}}{bar_text(part.upper())}")
     for n0, n1, ntxt in notes_ev:   # translation of on-screen writing: boxed, near the bottom of the picture
-        ass.append(f"Dialogue: 2,{ts(n0)},{ts(n1)},N,,0,0,0,,{{\\pos(540,{H - bar - 110:.0f})}}{bar_text(ntxt)}")
+        ass.append(f"Dialogue: 2,{ts(n0)},{ts(n1)},N,,0,0,0,,{{\\pos(540,{pbot - 230:.0f})}}{bar_text(ntxt)}")
     if nxt:
         e = TOTAL / z_speed(z)
-        ass.append(f"Dialogue: 1,{ts(e - 3.0)},{ts(e)},P,,0,0,0,,{{\\pos(540,{H - bar / 2:.0f})\\fad(150,0)}}{bar_text(nxt)}")
+        ass.append(f"Dialogue: 1,{ts(e - 3.0)},{ts(e)},X,,0,0,0,,{{\\pos(540,{pbot - 110:.0f})\\fad(150,0)}}{bar_text(nxt)}")
     for k, (t, w, yc) in enumerate(ev):
         end = min(ev[k + 1][0] if k + 1 < len(ev) else t + 0.6, t + 0.9)
         end = max(end, t + 0.08)

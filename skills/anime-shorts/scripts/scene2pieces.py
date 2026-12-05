@@ -90,5 +90,9 @@ if vad:
         if q["a"] <= p["b"]: q["a"] = p["b"]
 if moved: print("cuts moved into silence (check they still fit the story):", ", ".join(moved))
 if unresolved: print("NO CLEAN CUT near", ", ".join(f"{t:.2f}" for t in unresolved), "- speech runs on there: move that beat boundary")
+if c.get("cold_open"):   # 2-3 s of the strongest moment first (it plays again in its place): the reason to stay
+    a0, b0 = c["cold_open"]
+    if vad: a0, b0 = snap(a0, "a"), snap(b0, "b")
+    allp.insert(0, {"a": round(a0, 2), "b": round(b0, 2), "out": "flash", "cold": True})
 c["pieces"] = allp; json.dump(c, open(cf, "w"), ensure_ascii=False, indent=0)
 print(f"{len(allp)} pieces, {sum(p['b'] - p['a'] for p in allp):.1f}s kept")

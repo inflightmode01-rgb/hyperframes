@@ -49,7 +49,7 @@ for cf in sys.argv[1:]:
     total = sum((p["b"] - p["a"]) / p.get("speed", 1.0) + p.get("freeze", 0.0) for p in ps)
     for i, p in enumerate(ps):
         a, b = p["a"], p["b"]
-        if i and a < ps[i - 1]["b"] - 0.01 and not c.get("allow_reorder"):
+        if i and a < ps[i - 1]["b"] - 0.01 and not c.get("allow_reorder") and not ps[i - 1].get("cold"):
             say("ERROR", name, f"piece {i} at {a:.2f} goes back before {ps[i-1]['b']:.2f}")
         if i and a - ps[i - 1]["b"] > 25: say("WARN", name, f"jump of {a - ps[i-1]['b']:.0f}s before piece {i} ({a:.1f}): same scene?")
         if p.get("speed", 1.0) != 1.0 or p.get("vol", 1.0) < 0.8: continue
@@ -73,8 +73,9 @@ for cf in sys.argv[1:]:
     if total > 60: say("ERROR", name, f"{total:.1f}s long: over 60 s people swipe away - cut to 45-55 s or split into parts (_p1, _p2)")
     elif total > 55: say("WARN", name, f"{total:.1f}s: 45-55 s keeps 80-100 % retention easier")
     if not c.get("title"): say("WARN", name, "no hook title for the top bar")
-    spans.append((ps[0]["a"], max(p["b"] for p in ps), name))
-    print(f"ok    {name}: {len(ps)} pieces, {total:.1f}s, source {ps[0]['a']:.1f}-{spans[-1][1]:.1f}")
+    body = [p for p in ps if not p.get("cold")] or ps
+    spans.append((body[0]["a"], max(p["b"] for p in body), name))
+    print(f"ok    {name}: {len(ps)} pieces, {total:.1f}s, source {spans[-1][0]:.1f}-{spans[-1][1]:.1f}")
     for var in c.get("variants", ["Kawa", "InFlight"]):
         post = c.get("posts", {}).get(var)
         if not post or not post.get("text", "").strip(): say("ERROR", name, f"no description for {var} (posts.{var}.text)"); continue

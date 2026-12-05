@@ -15,7 +15,7 @@ clip = json.load(open(clipf)); shots = json.load(open("work/shots.json"))
 fr = json.load(open("work/framing.json")) if os.path.exists("work/framing.json") else []
 SW, SH = map(int, subprocess.check_output(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
                                            "stream=width,height", "-of", "csv=p=0", SRC]).decode().strip().split(",")[:2])
-CW = int(round(SH * 1080 / int(round(1080 / clip.get("aspect", 0.82) / 2) * 2) / 2) * 2)
+CW = int(round(SH * 1080 / (int(clip.get("layout", {}).get("height", 1190)) // 2 * 2) / 2) * 2)
 cuts = sorted({s["a"] for s in shots} | {shots[-1]["b"]})
 
 def framing(m, p):

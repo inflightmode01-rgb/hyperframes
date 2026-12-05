@@ -14,13 +14,13 @@ side, a punch landing at the edge of the frame). Each shot gets an importance pr
   pan   it fits at every moment but travels      -> the crop follows it (eased) inside the shot
   fit   it is wider than the crop                -> a wider crop, scaled down, black above/below INSIDE the picture
   full  it needs most of the frame (wide battle) -> the whole 16:9 frame, letterboxed inside the picture
-Usage: python3 analyze.py [aspect=0.82]      (SRC env = episode, default src/ep.mp4)
+Usage: python3 analyze.py [aspect=0.9076]   (picture 1080x1190 of the phone-safe layout)      (SRC env = episode, default src/ep.mp4)
 """
 import json, os, subprocess, sys
 import numpy as np
 
 SRC = os.environ.get("SRC", "src/ep.mp4")
-ASPECT = float(sys.argv[1]) if len(sys.argv) > 1 else 0.82
+ASPECT = float(sys.argv[1]) if len(sys.argv) > 1 else 1080 / 1190
 AW, AH = 320, 180                      # analysis size
 shots = json.load(open("work/shots.json"))
 SW, SH, R = subprocess.check_output(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
