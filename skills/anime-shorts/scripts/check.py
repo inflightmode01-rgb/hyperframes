@@ -12,6 +12,7 @@ Checks
          repeated in another file (every posted video gets a unique short text and tags)
 """
 import json, os, sys
+from common import load_clip
 
 P = os.environ.get("PROJ", os.getcwd())
 asr = json.load(open(f"{P}/src/ep_asr.json")); words = [w for s in asr for w in s["w"]]
@@ -44,7 +45,7 @@ def speech_near(t):
     return d
 
 for cf in sys.argv[1:]:
-    c = json.load(open(cf)); name = c["name"]; pad = c.get("pad", 0.3); ps = c.get("pieces", [])
+    c = load_clip(cf); name = c["name"]; pad = c["pad"]; ps = c.get("pieces", [])
     if not ps: say("ERROR", name, "no pieces (run scene2pieces.py)"); continue
     total = sum((p["b"] - p["a"]) / p.get("speed", 1.0) + p.get("freeze", 0.0) for p in ps)
     for i, p in enumerate(ps):
@@ -70,9 +71,10 @@ for cf in sys.argv[1:]:
             say("WARN", name, f"piece {i}: only {first[0]-a:.2f}s before «{first[2].strip()}»")
         nxt_in = i + 1 < len(ps) and abs(ps[i + 1]["a"] - b) < 0.02
         if last and b - last[1] < pad - 0.02 and not nxt_in: say("WARN", name, f"piece {i}: only {b-last[1]:.2f}s after «{last[2].strip()}»")
-    if total < 45: say("WARN", name, f"{total:.1f}s long (target 45-60 s)")
-    if total > 60: say("ERROR", name, f"{total:.1f}s long: over 60 s people swipe away - cut to 45-55 s or split into parts (_p1, _p2)")
-    elif total > 55: say("WARN", name, f"{total:.1f}s: 45-55 s keeps 80-100 % retention easier")
+    L = c["length"]
+    if total < L["target"][0]: say("WARN", name, f"{total:.1f}s long (target {L['target'][0]}-{L['target'][1]} s)")
+    if total > L["max"]: say("ERROR", name, f"{total:.1f}s long: over {L['max']} s people swipe away - cut or split into parts (_p1, _p2)")
+    elif total > L["warn_over"]: say("WARN", name, f"{total:.1f}s: over {L['warn_over']} s")
     if not c.get("title"): say("WARN", name, "no hook title for the top bar")
     body = [p for p in ps if not p.get("cold")] or ps
     spans.append((body[0]["a"], max(p["b"] for p in body), name))
@@ -80,7 +82,7 @@ for cf in sys.argv[1:]:
     for var in c.get("variants", ["Kawa", "InFlight"]):
         post = c.get("posts", {}).get(var)
         if not post or not post.get("text", "").strip(): say("ERROR", name, f"no description for {var} (posts.{var}.text)"); continue
-        tags = post.get("tags", [])
+        tags = post.get("tags") or list(dict.fromkeys(x for x in c["tags_base"] + [post.get("tag", "")] if x))[:5]
         if not tags or len(tags) > 5: say("ERROR", name, f"{var}: {len(tags)} tags (1-5)")
         if len(post["text"]) > 150: say("WARN", name, f"{var}: description {len(post['text'])} chars, keep it short")
         if "?" not in post["text"]: say("WARN", name, f"{var}: no question in the description - questions bring comments")

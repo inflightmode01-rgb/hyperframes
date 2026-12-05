@@ -1,0 +1,33 @@
+{
+  "_doc": "Base settings for every clip. Layers: this file < project.json (in the project folder: the show) < clips/NAME.json. Change a value here only when it should change for every future episode.",
+
+  "length": { "target": [45, 55], "warn_over": 55, "max": 60 },
+  "cuts": {
+    "pad": 0.3,
+    "gap_min": 0.8,
+    "keep": 0.3,
+    "xfade": 0.12,
+    "min_gap": 0.24,
+    "snap_reach": 0.8
+  },
+  "layout": { "top": 410, "height": 1190, "caption_y": 0.45, "part_x": 90 },
+  "cold_open_style": { "fade": 0.4, "zoom": [1.0, 1.06], "story_fade": 0.35 },
+  "upscale": true,
+  "grade": {},
+  "uniq": {
+    "flip": true,
+    "zoom": 1.05,
+    "hue": 4,
+    "sat": 1.07,
+    "bright": 0.015,
+    "gamma": 0.97,
+    "grain": 4,
+    "speed": 1.02,
+    "sub_size": 86,
+    "sub_dy": 34
+  },
+  "variants": ["Kawa", "InFlight"],
+  "next_text": "Продолжение — *часть {n}* ▶",
+  "tags_base": ["#аниме", "#исекай", "#анимемоменты", "#анименарезки"],
+  "show_words": []
+}

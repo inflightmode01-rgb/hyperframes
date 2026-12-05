@@ -3,20 +3,19 @@
 A gap is cut when it has no speech (words padded by `pad` s) AND little motion, and is longer than `gap_min`;
 `keep` s are kept on both sides of a cut gap (reactions breathe). Silent action (hits, magic) is never cut.
 Usage: scene2pieces.py clips/NAME.json
-Clip keys: scene [S,E] or beats [[S,E],...] (chronological beats of ONE scene), optional drop [[t0,t1],...],
-           gap_min 1.6, pad 0.3, keep 0.75 (a cut pause keeps 1.5 s of reaction), motion_thr 1.2 (work/motion.npy from analyze.py).
-Writes "pieces" into the clip JSON (per-piece effects can be added after)."""
+Clip keys: beats [[S,E],...] (chronological beats of ONE scene) or scene [S,E]; cold_open [t0,t1]; drop [[t0,t1],...];
+           exact_cuts [t,...]. Cut settings come from defaults.json "cuts". Writes "pieces" into the clip JSON."""
 import json, sys, os, numpy as np
-P = os.environ.get("PROJ", os.getcwd())
-cf = sys.argv[1]; c = json.load(open(cf))
+from common import load_clip, save_clip, PROJ as P
+cf = sys.argv[1]; c = load_clip(cf)
 beats = c.get("beats") or [c["scene"]]
-pad = c.get("pad", 0.3); gmin = c.get("gap_min", 1.6); keep = c.get("keep", 0.75); thr = c.get("motion_thr", 1.2)
+pad, gmin, keep, thr = c["pad"], c["gap_min"], c["keep"], c.get("motion_thr", 1.2)
 asr = json.load(open(f"{P}/src/ep_asr.json")); allw = [w for s in asr for w in s["w"]]
 mo = np.load(f"{P}/work/motion.npy"); fps = float(mo[0]); mo = mo[1:]
 # speech spans from the VAD (vad.py): ground truth for where a word starts and ends (whisper drops short words and
 # smears word edges); without it the ASR words alone decide
 vad = json.load(open(f"{P}/work/vad.json")) if os.path.exists(f"{P}/work/vad.json") else []
-MIN_GAP = 0.24   # a cut needs this much silence around it: the 0.12 s crossfade reaches 0.06 s past the cut on each side
+MIN_GAP = c["min_gap"]   # a cut needs this much silence around it: the 0.12 s crossfade reaches 0.06 s past the cut on each side
 
 def gaps_near(t, r):
     """Silent gaps (between VAD spans) within t +- r: (start, end)."""
@@ -34,7 +33,7 @@ def snap(t, side):
         if side == "a": return max(g1 - air, g0 + 0.12)   # cut sits `air` before the first kept word
         return min(g0 + air, g1 - 0.12)                     # cut sits `air` after the last kept word
     if any(abs(t - x) < 0.02 for x in c.get("exact_cuts", [])): return round(t, 2)   # checked by ear / quiet.py
-    cand = gaps_near(t, 0.8)
+    cand = gaps_near(t, c["snap_reach"])
     pref = [g for g in cand if (g[0] <= t if side == "a" else g[1] >= t)]
     other = [g for g in cand if g not in pref and min(abs(t - g[0]), abs(t - g[1])) < 0.4]
     for group in (pref, other):
@@ -96,7 +95,8 @@ if c.get("cold_open"):   # 2-3 s of the strongest moment first (it plays again i
     if vad: a0, b0 = snap(a0, "a"), snap(b0, "b")
     # soft in, soft out: fade from black with the sound, a gentle push, a 0.4 s fade to black at the end of a COMPLETE line;
     # the story then fades in from black (a hard flash in and out of a teaser reads as a glitch: «сидит с лицом 🫪»)
-    allp.insert(0, {"a": round(a0, 2), "b": round(b0, 2), "in": "black", "out": "black", "fade": 0.4, "zoom": [1.0, 1.06], "cold": True})
-    allp[1].update({"in": "black", "fade": 0.35})
-c["pieces"] = allp; json.dump(c, open(cf, "w"), ensure_ascii=False, indent=0)
+    st = c["cold_open_style"]
+    allp.insert(0, {"a": round(a0, 2), "b": round(b0, 2), "in": "black", "out": "black", "fade": st["fade"], "zoom": st["zoom"], "cold": True})
+    allp[1].update({"in": "black", "fade": st["story_fade"]})
+c["pieces"] = allp; save_clip(cf, c)
 print(f"{len(allp)} pieces, {sum(p['b'] - p['a'] for p in allp):.1f}s kept")

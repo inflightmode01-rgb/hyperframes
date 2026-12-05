@@ -11,11 +11,12 @@ clipf, out = sys.argv[1], sys.argv[2]
 cols = int(sys.argv[3]) if len(sys.argv) > 3 else 4
 P = os.getcwd(); SRC = os.environ.get("SRC", f"{P}/src/ep.mp4")
 FONT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "assets", "Montserrat-ExtraBold.ttf")
-clip = json.load(open(clipf)); shots = json.load(open("work/shots.json"))
+from common import load_clip
+clip = load_clip(clipf); shots = json.load(open("work/shots.json"))
 fr = json.load(open("work/framing.json")) if os.path.exists("work/framing.json") else []
 SW, SH = map(int, subprocess.check_output(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
                                            "stream=width,height", "-of", "csv=p=0", SRC]).decode().strip().split(",")[:2])
-CW = int(round(SH * 1080 / (int(clip.get("layout", {}).get("height", 1190)) // 2 * 2) / 2) * 2)
+CW = int(round(SH * 1080 / (int(clip["layout"]["height"]) // 2 * 2) / 2) * 2)
 cuts = sorted({s["a"] for s in shots} | {shots[-1]["b"]})
 
 def framing(m, p):

@@ -1,45 +1,23 @@
 #!/usr/bin/env python3
-"""Anime short editor v2 — directed cut: transitions, punch-ins, shake, speed, freeze, L-cuts, music bed, SFX.
-Usage: edit2.py clips/NAME.json
-Piece keys (times in source seconds):
-  a, b        audio (and default video) span            v      video start if different (L/J-cut, reaction over line)
-  cx          crop centre x (source px; default: face)  zoom   [z0, z1] push over the piece (1 = no zoom)
-  in          cut | flash | black | whip               out    cut | black | flash
-  shake       seconds of decaying shake from the start  shake_at  offset of the shake inside the piece
-  speed       <1 slow motion (dialogue muted)           freeze seconds of held last frame
-  vol         dialogue/source gain (1 = normal, 0.35 = ambience)
-  sfx         [[name, offset_in_piece_at_peak, gain_db], ...]
-  nosub       true = no captions for this piece     zy     punch-in vertical anchor (0 top, 0.5 centre): zoom 1.25 + zy 0 hides burnt-in titles
-  frame       crop | pan | fit | full: force the framing (default: work/framing.json from analyze.py)
-  cw, cx0, cx1  fit width / pan start and end centre (source px)
-  full        = frame full (whole 16:9 frame letterboxed in the picture)   cap_low  captions under a full-frame card
-  impact      [offsets] 2-frame white impact frames      mstop/mresume  silence / bring back the music bed here
-Clip keys: name, aspect (picture w/h, default 0.82), music {file, start, gain, stop:[t_out...], resume:[t_out...], fade_out},
-           fix {asr_word: "replacement"}, drop_words [...],
-           reframe [[src_t0, src_t1, {"cx": 450} | {"frame": "full"} | {"cx": 470, "cw": 560}]] per-shot framing fixes,
-           variants ["Kawa", "InFlight"] -> out/NAME_Kawa.mp4 (original) + out/NAME_InFlight.mp4 (unique double),
-           uniq {flip, zoom, hue, sat, bright, gamma, grain, speed, sub_size, sub_dy} overrides for the double, flip false,
-           notes [[src_t0, src_t1, "Нелюдям вход запрещён"]] translate on-screen writing (boxed, picture bottom),
-           title "hook line\\nwith *yellow* words" (top bar, whole clip), title_alt (the double's title), part "Часть 1",
-           next "Продолжение — *часть 2*" (bottom bar, last 3 s),
-           posts {"Kawa": {"text": "...", "tags": ["#a", ...]}, "InFlight": {...}} -> out/NAME_VAR.txt (text + up to 5 tags)
+"""Render one clip: python3 edit.py clips/NAME.json  ->  out/NAME_Kawa.mp4, out/NAME_InFlight.mp4, out/NAME_VAR.txt
+Settings come from defaults.json < project.json < the clip (see SKILL.md "Clip JSON").
+Piece keys (source seconds): a, b; v (video start for an L-cut); cx | frame crop/pan/fit/full | cw | cx0/cx1; zoom [z0, z1], zy;
+  in/out cut|black|flash; fade; shake, shake_at; impact [offsets]; speed; freeze; vol; nosub; cap_low.
 """
 import json, subprocess, sys, os, re, hashlib
 import numpy as np
+from common import load_clip, PROJ, SKILL
 
-PROJ = os.environ.get("PROJ", os.getcwd())
 SRC = os.environ.get("SRC", f"{PROJ}/src/ep.mp4")
-SFXD = "/root/.claude/skills/ghost-editor/library/sfx/"
 W, H = 1080, 1920
-clip = json.load(open(sys.argv[1])); name = clip["name"]
+clip = load_clip(sys.argv[1]); name = clip["name"]
 _w, _h, _r = subprocess.check_output(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height,r_frame_rate", "-of", "csv=p=0", SRC]).decode().strip().split(",")[:3]
 SW, SH = int(_w), int(_h)
 FPS = clip.get("fps") or round(eval(_r), 3)   # keep the source cadence (24 fps anime -> no judder)
 # Layout measured on a phone (Samsung A55, TikTok): the app fills the height and crops ~4 % per side; the top ~215 px sit
 # under the status bar and the «Подписки / Рекомендации» tabs, the bottom ~320 px under the nickname and description, the
 # right column x > 905 (y 1040-1750) under the buttons. So: hook title 230-390, picture 410-1600, nothing below 1600.
-LAYOUT = {"top": 410, "height": 1190}
-LAYOUT.update(clip.get("layout", {}))
+LAYOUT = clip["layout"]
 PH = int(LAYOUT["height"]) // 2 * 2
 CW = int(round(SH * W / PH / 2) * 2)
 TOP = int(LAYOUT["top"])
@@ -50,8 +28,9 @@ for t0, t1, txt in clip.get("texts", []):   # the line really spoken from t0 to 
     inside = [w for w in words if t0 - 0.4 <= w[0] < t1]   # ASR words there, spread by length (fixes misheard words and
     a0, b0 = t0, t1; toks = txt.split(); L = sum(len(x) + 1 for x in toks); acc = 0.0; new = []   # stretched word starts)
     for x in toks:
-        s = a0 + (b0 - a0) * acc / L; acc += len(x) + 1; new.append([s, a0 + (b0 - a0) * acc / L, x, 1.0])
-    words = sorted([w for w in words if not (t0 - 0.4 <= w[0] < t1)] + new, key=lambda w: w[0])
+        s = a0 + (b0 - a0) * acc / L; acc += len(x) + 1; new.append([s, a0 + (b0 - a0) * acc / L, x, 2.0])   # 2.0 = from texts
+    # whisper word starts run up to ~0.8 s early: drop every ASR word that starts in [t0-0.8, t1) (else «мяу хочешь мяу хочешь»)
+    words = sorted([w for w in words if not (t0 - 0.8 <= w[0] < t1) or w[3] == 2.0] + new, key=lambda w: w[0])
 cuts = sorted({s["a"] for s in shots} | {shots[-1]["b"]})
 wd = f"{PROJ}/work/{name}"; os.makedirs(wd, exist_ok=True)
 
@@ -106,10 +85,8 @@ for p in clip["pieces"]:
     parts = list(zip(edges[:-1], edges[1:]))
     for k, (x, y) in enumerate(parts):
         q = dict(p); q["a"], q["b"], q["v"] = a + x, a + y, v0 + x
-        if k > 0: q["in"] = "cut"; q.pop("sfx_in", None)
+        if k > 0: q["in"] = "cut"
         if k < len(parts) - 1: q["out"] = "cut"; q["freeze"] = 0
-        q["sfx"] = [s for s in p.get("sfx", []) if x <= s[1] < y or (k == len(parts) - 1 and s[1] >= y)]
-        q["sfx"] = [[s[0], s[1] - x, s[2]] for s in q["sfx"]]
         if "shake" in p:
             sa = p.get("shake_at", 0.0) - x
             if 0 <= sa < y - x: q["shake_at"] = sa
@@ -119,7 +96,7 @@ for p in clip["pieces"]:
         q["fr"] = framing(q["v"], q["v"] + (y - x), p)
         segs.append(q)
 
-vlist, alist, alist_xf, t_out, subs, sfx_abs, pos, mstops, mresumes = [], [], [], 0.0, [], [], [], [], []
+vlist, alist_xf, t_out, subs, pos = [], [], 0.0, [], []
 GRADE = clip.get("grade", {})   # dark episode: {"gamma": 1.15, "bright": 0.03} lifts it; the first 2 s must not be a dark screen
 notes_ev = []   # on-screen writing translated for the viewer (a sign, a letter): clip "notes" [[src_t0, src_t1, "text"]]
 for i, q in enumerate(segs):
@@ -138,13 +115,12 @@ for i, q in enumerate(segs):
         fh = int(W * SH / cw) // 2 * 2
         f = [f"crop={cw}:{SH}:{clampx(fr.get('cx', SW / 2), cw)}:0", f"setpts=(PTS-STARTPTS)/{sp}", f"fps={FPS}",
              f"scale={W}:{fh}:flags=lanczos", f"pad={W}:{PH}:0:{(PH - fh)//2}:black"]
-    z0, z1 = q.get("zoom", [1, 1]); whip = q.get("in") == "whip"
+    z0, z1 = q.get("zoom", [1, 1])
     if mode in ("fit", "full"):
         pass
-    elif z0 != 1 or z1 != 1 or whip:
+    elif z0 != 1 or z1 != 1:
         n = max(1, round(d / sp * FPS))
         zexpr = f"{z0}+({z1}-{z0})*on/{n}"
-        if whip: zexpr = f"if(lt(on,5),({zexpr})*(1.3-0.3*on/5),{zexpr})"   # snap-in over 5 frames
         zy = q.get("zy", 0.5)   # vertical anchor of the punch-in: 0 = keep the top (cuts burnt-in titles at the bottom)
         f += [f"scale={W*2}:{PH*2}:flags=lanczos",
               f"zoompan=z='{zexpr}':x='iw/2-iw/zoom/2':y='(ih-ih/zoom)*{zy}':d=1:s={W}x{PH}:fps={FPS}"]
@@ -197,23 +173,16 @@ for i, q in enumerate(segs):
     alist_xf.append((af, t_out - (a - a0)))
     # captions sit mid-picture; on a full-frame card they go under the card so they never cover its text
     # captions sit in the centre of the picture; "cap_low" moves them under a full-frame text card
-    ycap = TOP + PH - (PH - int(W * SH / SW)) // 4 + 10 if q.get("cap_low") else TOP + int(PH * 0.45)   # a little above centre: the button column starts at y ~1040
+    ycap = TOP + PH - (PH - int(W * SH / SW)) // 4 + 10 if q.get("cap_low") else TOP + int(PH * LAYOUT["caption_y"])   # a little above centre: the button column starts at y ~1040
     for n0, n1, ntxt in clip.get("notes", []):
         o0, o1 = max(n0, v), min(n1, v + d)
         if o1 - o0 > 0.1: notes_ev.append([t_out + (o0 - v) / sp, t_out + (o1 - v) / sp, ntxt])
     if sp == 1.0 and vol >= 0.8 and not q.get("nosub"):
         for w in words:
             if a - 0.05 <= w[0] < b - 0.05: subs.append([t_out + max(0.0, w[0] - a), w[2], ycap])
-    if clip.get("sfx", False):   # off by default: the user adds sound and music himself
-        if tin == "flash": sfx_abs.append(["cinematic-film-flash", t_out, -16])
-        if tin == "whip": sfx_abs.append(["whoosh-2", t_out, -15])
-        for s in q.get("sfx", []): sfx_abs.append([s[0], t_out + s[1], s[2]])
-    if q.get("mstop"): mstops.append(t_out)
-    if q.get("mresume"): mresumes.append(t_out)
-    pos.append((t_out, real)); vlist.append(f"file '{vf}'"); alist.append(f"file '{af}'"); t_out += real
+    pos.append((t_out, real)); vlist.append(f"file '{vf}'"); t_out += real
 TOTAL = t_out
 open(f"{wd}/vlist.txt", "w").write("\n".join(vlist) + "\n")
-open(f"{wd}/alist.txt", "w").write("\n".join(alist) + "\n")
 # dialogue = overlapping pieces mixed at their exact output times (crossfaded joins)
 for k0 in range(0, len(alist_xf), 40):   # mix in batches to keep the filter graph small
     chunk = alist_xf[k0:k0 + 40]; ins = sum((["-i", f] for f, _ in chunk), [])
@@ -271,9 +240,12 @@ def write_ass(path, size=92, dy=0, z=1.0, title=None):
     if title:
         ass.append(f"Dialogue: 1,{ts(0)},{ts(TOTAL / z_speed(z))},T,,0,0,0,,{{\\pos(540,{ptop - 22:.0f})}}{bar_text(title)}")
     part, nxt = clip.get("part"), clip.get("next")
+    if nxt is True:
+        n = int(re.findall(r"\d+", part or "1")[0]) + 1
+        nxt = clip["next_text"].format(n=n)
     if part:
         end_p = TOTAL / z_speed(z) - (3.0 if nxt else 0)
-        ass.append(f"Dialogue: 1,{ts(0)},{ts(end_p)},P,,0,0,0,,{{\\pos({90:.0f},{ptop + 30:.0f})}}{bar_text(part.upper())}")
+        ass.append(f"Dialogue: 1,{ts(0)},{ts(end_p)},P,,0,0,0,,{{\\pos({LAYOUT["part_x"]},{ptop + 30:.0f})}}{bar_text(part.upper())}")
     for n0, n1, ntxt in notes_ev:   # translation of on-screen writing: boxed, near the bottom of the picture
         ass.append(f"Dialogue: 2,{ts(n0)},{ts(n1)},N,,0,0,0,,{{\\pos(540,{pbot - 230:.0f})}}{bar_text(ntxt)}")
     if nxt:
@@ -287,47 +259,24 @@ def write_ass(path, size=92, dy=0, z=1.0, title=None):
 def z_speed(z): return 1.0   # captions are burnt before the speed change: times stay in clip time
 write_ass(f"{wd}/subs.ass", title=clip.get("title"))
 
-# --- SFX placed by measured peak ---
-def peak(fn):
-    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", SFXD + fn + ".wav", "-ac", "1", "-ar", "8000", "-f", "f32le", "-"], capture_output=True).stdout
-    x = np.abs(np.frombuffer(raw, np.float32)); return float(np.argmax(x)) / 8000 if len(x) else 0.0
-inputs, ch, labs = ["-i", f"{wd}/dia.wav"], [], []
-ch.append(f"[0:a]asplit=2[dia][key]")
-m = clip.get("music") if clip.get("sfx", False) else None
-if m:
-    inputs += ["-i", m["file"]]
-    g = 10 ** (m.get("gain", -19) / 20)
-    vexpr = f"{g}"
-    m.setdefault("stop", []); m["stop"] = m["stop"] + mstops; m["resume"] = m.get("resume", []) + mresumes
-    for t0 in m.get("stop", []):   # silence the bed from t0 until the next resume (or the end)
-        t1 = min([r for r in m.get("resume", []) if r > t0] + [TOTAL + 5])
-        vexpr += f"*(1-between(t,{t0},{t1}))"
-    ch.append(f"[1:a]aresample=48000,aformat=channel_layouts=stereo,atrim={m.get('start',0)}:{m.get('start',0)+TOTAL+1},asetpts=PTS-STARTPTS,"
-              f"volume='{vexpr}':eval=frame,afade=t=in:st=0:d=0.4,afade=t=out:st={TOTAL-m.get('at',0)-m.get('fade_out',1.2):.2f}:d={m.get('fade_out',1.2)},adelay={int(m.get('at',0)*1000)}|{int(m.get('at',0)*1000)},apad[mb]")
-    ch.append("[mb][key]sidechaincompress=threshold=0.04:ratio=5:attack=30:release=350[mus]"); labs.append("[mus]")
-else:
-    ch.append("[key]anullsink")
-for n, (fn, t, gdb) in enumerate(sfx_abs):
-    st = max(0.0, t - peak(fn)); ms = int(st * 1000); idx = len(inputs) // 2
-    inputs += ["-i", SFXD + fn + ".wav"]
-    ch.append(f"[{idx}:a]aresample=48000,aformat=channel_layouts=stereo,volume={gdb}dB,adelay={ms}|{ms}[s{n}]"); labs.append(f"[s{n}]")
-ch.append(f"anullsrc=r=48000:cl=stereo,atrim=0:{TOTAL:.3f}[base]")
-ch.append("[base][dia]" + "".join(labs) + f"amix=inputs={len(labs)+2}:normalize=0,atrim=0:{TOTAL:.3f},alimiter=limit=0.95[pre]")
-run(["ffmpeg", "-v", "error", "-y", *inputs, "-filter_complex", ";".join(ch), "-map", "[pre]", "-ar", "48000", f"{wd}/mix_pre.wav"])
-run(["ffmpeg", "-v", "error", "-y", "-i", f"{wd}/mix_pre.wav", "-af", "loudnorm=I=-14:TP=-1.5:LRA=11", "-ar", "48000", f"{wd}/mix.wav"])
+# --- loudness: -14 LUFS (TikTok / Shorts) ---
+run(["ffmpeg", "-v", "error", "-y", "-i", f"{wd}/dia.wav", "-af", "alimiter=limit=0.95,loudnorm=I=-14:TP=-1.5:LRA=11", "-ar", "48000", f"{wd}/mix.wav"])
 
 # --- final files: the original (suffix Kawa) and a unique double (suffix InFlight) ---
 # The double is the same cut made different enough for TikTok's duplicate detection: mirrored picture, 5 % punch-in,
 # a slightly different grade, a light fixed grain pattern (temporal grain would cost ~20x the bitrate), 2 % faster with the pitch moved with it (new audio fingerprint, still in
 # sync), captions a little smaller and lower, different encode settings, no metadata. Clip key "uniq" overrides any value;
 # "flip": false keeps the picture unmirrored (on-screen writing that must stay readable).
-FONTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "assets")
-UNIQ = {"flip": True, "zoom": 1.05, "hue": 4, "sat": 1.07, "bright": 0.015, "gamma": 0.97, "grain": 4, "speed": 1.02,
-        "sub_size": 86, "sub_dy": 34}
-UNIQ.update(clip.get("uniq", {}))
+FONTS = os.path.join(SKILL, "assets")
+UNIQ = dict(clip["uniq"])
 if "flip" in clip: UNIQ["flip"] = clip["flip"]
+def post_tags(post):
+    """post "tags" as given, else tags_base + post "tag" (one mood tag); unique, at most 5."""
+    t = post.get("tags") or clip["tags_base"] + [post.get("tag", "")]
+    return list(dict.fromkeys(x for x in t if x))[:5]
+
 outs = []
-for var in clip.get("variants", ["Kawa", "InFlight"]):
+for var in clip["variants"]:
     out = f"{PROJ}/out/{name}_{var}.mp4"
     if var == "Kawa":
         vf = f"ass={wd}/subs.ass:fontsdir={FONTS}"; af = "anull"; enc = ["-crf", "16", "-preset", "slow", "-maxrate", "12M", "-bufsize", "24M"]; dur_out = TOTAL
@@ -347,11 +296,12 @@ for var in clip.get("variants", ["Kawa", "InFlight"]):
          "-t", f"{dur_out:.3f}", "-movflags", "+faststart", out])
     post = clip.get("posts", {}).get(var)
     if post:   # unique description + up to 5 tags for this file
-        txt = ["TikTok:", post["text"].strip() + " " + " ".join(post["tags"][:5]), "",
+        tags = post_tags(post)
+        txt = ["TikTok:", post["text"].strip() + " " + " ".join(tags), "",
                "YouTube Shorts (заголовок):", post.get("yt", post["text"]).strip(), "",
-               "YouTube Shorts (описание):", " ".join(post["tags"][:5])]
+               "YouTube Shorts (описание):", " ".join(tags)]
         if clip.get("when"): txt += ["", "Когда выкладывать: " + clip["when"]]
         open(out[:-4] + ".txt", "w").write("\n".join(txt) + "\n")
     outs.append(out)
-json.dump({"total": TOTAL, "pieces": [[round(p[0], 2), round(p[1], 2)] for p in pos], "sfx": sfx_abs}, open(f"{wd}/timeline.json", "w"))
-print(name, f"{TOTAL:.2f}s", len(segs), "segments", len(ev), "words", len(sfx_abs), "sfx", "->", ", ".join(os.path.basename(o) for o in outs))
+json.dump({"total": TOTAL, "pieces": [[round(p[0], 2), round(p[1], 2)] for p in pos]}, open(f"{wd}/timeline.json", "w"))
+print(name, f"{TOTAL:.2f}s", len(segs), "segments", len(ev), "captions", "->", ", ".join(os.path.basename(o) for o in outs))
