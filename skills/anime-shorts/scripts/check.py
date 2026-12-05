@@ -57,8 +57,9 @@ for cf in sys.argv[1:]:
             if i and side == "starts" and abs(ps[i - 1]["b"] - a) < 0.02: continue      # continuous: no real cut
             if i + 1 < len(ps) and side == "ends" and abs(ps[i + 1]["a"] - b) < 0.02: continue
             dn = speech_near(t)
+            exact = any(abs(t - x) < 0.02 for x in c.get("exact_cuts", []))
             if VAD and dn < 0.1:
-                say("ERROR", name, f"piece {i} {side} at {t:.2f} {'inside' if dn == 0 else f'{dn:.2f}s from'} speech (VAD): a word is clipped - run scene2pieces (it snaps cuts) or move the cut")
+                say("WARN" if exact and quiet_at(t) else "ERROR", name, f"piece {i} {side} at {t:.2f} {'inside' if dn == 0 else f'{dn:.2f}s from'} speech (VAD): a word is clipped - run scene2pieces (it snaps cuts) or move the cut")
         for w in words:
             if w[0] < a < w[1] - 0.04: say("WARN" if (VAD and speech_near(a) >= 0.1) or quiet_at(a) else "ERROR", name, f"piece {i} starts inside «{w[2].strip()}» ({w[0]:.2f}-{w[1]:.2f}) at {a:.2f}")
             if w[0] + 0.04 < b < w[1]: say("WARN" if (VAD and speech_near(b) >= 0.1) or quiet_at(b) else "ERROR", name, f"piece {i} ends inside «{w[2].strip()}» ({w[0]:.2f}-{w[1]:.2f}) at {b:.2f}")

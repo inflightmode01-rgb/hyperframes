@@ -161,8 +161,9 @@ for i, q in enumerate(segs):
     if fz > 0: f += [f"tpad=stop_mode=clone:stop_duration={fz}"]
     tin, tout = q.get("in", "cut"), q.get("out", "cut")
     if tin == "flash": f += ["fade=t=in:st=0:d=0.28:color=white"]
-    if tin == "black": f += ["fade=t=in:st=0:d=0.22:color=black"]
-    if tout == "black": f += [f"fade=t=out:st={od-0.22:.3f}:d=0.22:color=black"]
+    FD = q.get("fade", 0.22)   # cold open: 0.4 s in and out, so the teaser arrives and leaves softly
+    if tin == "black": f += [f"fade=t=in:st=0:d={FD}:color=black"]
+    if tout == "black": f += [f"fade=t=out:st={max(0, od - FD):.3f}:d={FD}:color=black"]
     if tout == "flash": f += [f"fade=t=out:st={od-0.12:.3f}:d=0.12:color=white"]
     f += [f"pad={W}:{H}:0:{TOP}:black", "setsar=1", "format=yuv420p"]
     vf = f"{wd}/v{i:03d}.mkv"
@@ -188,9 +189,11 @@ for i, q in enumerate(segs):
     # audio for the piece
     af = f"{wd}/a{i:03d}.wav"; vol = q.get("vol", 1.0) if sp == 1.0 else 0.0
     XF = clip.get("xfade", 0.12); h = XF / 2; a0 = max(0.0, a - h) if i > 0 else a; ad = d + (a - a0) + h
+    AIN = q.get("fade", 0.22) + 0.05 if tin == "black" else XF      # sound follows a fade from/to black
+    AOUT = q.get("fade", 0.22) + 0.05 if tout == "black" else XF
     run(["ffmpeg", "-v", "error", "-y", "-ss", f"{a0:.3f}", "-t", f"{ad:.3f}", "-i", SRC, "-vn",
-         "-af", f"aresample=48000,aformat=channel_layouts=stereo,volume={vol},afade=t=in:st=0:d={XF},"
-                f"afade=t=out:st={max(0, ad-XF):.3f}:d={XF}", af])
+         "-af", f"aresample=48000,aformat=channel_layouts=stereo,volume={vol},afade=t=in:st=0:d={AIN:.3f},"
+                f"afade=t=out:st={max(0, ad - AOUT):.3f}:d={AOUT:.3f}", af])
     alist_xf.append((af, t_out - (a - a0)))
     # captions sit mid-picture; on a full-frame card they go under the card so they never cover its text
     # captions sit in the centre of the picture; "cap_low" moves them under a full-frame text card

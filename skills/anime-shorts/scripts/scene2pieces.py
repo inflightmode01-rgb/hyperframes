@@ -33,6 +33,7 @@ def snap(t, side):
             return min(t, g1 - air, g1 - 0.12) if side == "a" else max(t, g0 + air, g0 + 0.12)
         if side == "a": return max(g1 - air, g0 + 0.12)   # cut sits `air` before the first kept word
         return min(g0 + air, g1 - 0.12)                     # cut sits `air` after the last kept word
+    if any(abs(t - x) < 0.02 for x in c.get("exact_cuts", [])): return round(t, 2)   # checked by ear / quiet.py
     cand = gaps_near(t, 0.8)
     pref = [g for g in cand if (g[0] <= t if side == "a" else g[1] >= t)]
     other = [g for g in cand if g not in pref and min(abs(t - g[0]), abs(t - g[1])) < 0.4]
@@ -93,6 +94,9 @@ if unresolved: print("NO CLEAN CUT near", ", ".join(f"{t:.2f}" for t in unresolv
 if c.get("cold_open"):   # 2-3 s of the strongest moment first (it plays again in its place): the reason to stay
     a0, b0 = c["cold_open"]
     if vad: a0, b0 = snap(a0, "a"), snap(b0, "b")
-    allp.insert(0, {"a": round(a0, 2), "b": round(b0, 2), "out": "flash", "cold": True})
+    # soft in, soft out: fade from black with the sound, a gentle push, a 0.4 s fade to black at the end of a COMPLETE line;
+    # the story then fades in from black (a hard flash in and out of a teaser reads as a glitch: «сидит с лицом 🫪»)
+    allp.insert(0, {"a": round(a0, 2), "b": round(b0, 2), "in": "black", "out": "black", "fade": 0.4, "zoom": [1.0, 1.06], "cold": True})
+    allp[1].update({"in": "black", "fade": 0.35})
 c["pieces"] = allp; json.dump(c, open(cf, "w"), ensure_ascii=False, indent=0)
 print(f"{len(allp)} pieces, {sum(p['b'] - p['a'] for p in allp):.1f}s kept")
