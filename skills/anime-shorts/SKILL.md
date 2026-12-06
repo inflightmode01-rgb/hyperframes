@@ -1,6 +1,6 @@
 ---
 name: anime-shorts
-description: Cut a dubbed anime episode (one file or several parts) into standalone vertical 45-55 s TikTok / Reels / Shorts clips with a soft cold open, a hook title, yellow 1-2 word captions, phone-safe layout, cuts only in real silence, shot-by-shot framing, a unique double per clip (Kawa + InFlight) and a description, YouTube title, tags and posting time per file. Use when the user hands over an anime episode and asks for narezki, clips, edits, «нарезка аниме», «сделай рилсы/тикток из серии».
+description: Cut a dubbed anime episode (one file or several parts) into standalone vertical 45-55 s TikTok / Reels / Shorts clips with a hook title, yellow 1-2 word captions, phone-safe layout, cuts only in real silence, shot-by-shot framing, a unique double per clip (Kawa + InFlight) and a description, YouTube title, tags and posting time per file. Use when the user hands over an anime episode and asks for narezki, clips, edits, «нарезка аниме», «сделай рилсы/тикток из серии».
 ---
 
 # Anime shorts
@@ -52,7 +52,6 @@ Tools for step 2 and 4 (run from the project folder):
     [628.31, 640.9],
     [673.0, 681.5]
   ],
-  "cold_open": [695.0, 698.68],
   "title": "Дракон натравил на него\n*самого голодного монстра*",
   "title_alt": "Его магия только\n*кормила чудовище*",
   "part": "Часть 1",
@@ -86,7 +85,6 @@ Tools for step 2 and 4 (run from the project folder):
 | key                   | meaning                                                                                                |
 | --------------------- | ------------------------------------------------------------------------------------------------------ |
 | `beats`               | chronological stretches of the scene; boundaries in real silence (`quiet.py`)                          |
-| `cold_open`           | 2-6 s of the strongest moment of the same scene, a COMPLETE line; plays first with soft fades          |
 | `title` / `title_alt` | hook above the picture (2 short lines, `*word*` yellow, no spoiler); other wording for the double      |
 | `part`, `next: true`  | «ЧАСТЬ N» plate; «Продолжение — часть N+1 ▶» in the last 3 s                                           |
 | `reframe`             | per source shot: `cx` (crop centre, source px), `cw` (wider), `frame: full`                            |
@@ -105,8 +103,15 @@ Tools for step 2 and 4 (run from the project folder):
   «NO CLEAN CUT near t» → move that beat boundary. Pauses are removed only as whole shots (no mid-motion jumps).
   `check.py` fails a cut inside speech, a jump back in time, overlapping clips, over 60 s, a repeated text/tag set, a show name.
 - **0.12 s audio crossfade** on every join; −14 LUFS.
-- **Cold open**: fade in from black with its sound, slow push 1.0→1.06, 0.4 s fade out at the end of a complete line; the
-  story then fades in. Never a hard flash in or out.
+- **No cold open / hook teaser, ever** (check.py fails `cold_open`). The clip starts on its own first line.
+- **Two picture sizes only**: tall (vertical crop) or wide (whole 16:9). Wide only for two people at opposite edges, big
+  action or landscape, at least 3 s; a close-up of one face is always tall; no medium size; a tall blip under 1.5 s between
+  wides joins them. edit.py enforces it; `reframe {"frame": "full"}` stays as set.
+- **First 3 s safe**: no bikini, big cleavage or trigger words (it becomes the cover and trips filters).
+- **Censor** in captions (defaults.json `censor`): кр*вь, извр*щенец, эр*тической, п*тки, уб*ла, удовл*творена.
+- **«ЧАСТЬ N» plate**: dark box (75 % opaque) under the yellow text, to the last frame.
+- **Captions follow the voice**: a word whisper starts in silence moves to the next speech onset.
+- **End air**: the clip ends 0.45 s after its last word.
 - **Layout** (Samsung A55 TikTok screenshot): y 0-215 tabs, y > 1600 nickname/description, x > 905 buttons, ~45 px side crop.
   Title just above the picture, picture 1080x1190 at y 410-1600, «ЧАСТЬ N» 90 px from the left, captions at 45 % of the
   picture, nothing below 1600.
@@ -137,5 +142,6 @@ Tools for step 2 and 4 (run from the project folder):
 - ~100 s clips: 100 views. 60 s «Часть 1» with an intriguing text: 5.3K. Shorter and earlier payoff wins.
 - Whisper word starts run up to 0.8 s early and it drops short words → cuts from VAD, captions from `texts` where it matters.
 - Scene threshold 0.28 missed most cuts in dark scenes → 0.15, else one crop covers several shots and faces get cut.
-- A hard white flash around the teaser felt like a glitch → soft fades.
+- Hooks (cold opens) tried twice, hard flash and soft fades: a repeated spoiler and a cleavage cover → banned.
+- Size jumps every 1-2 s and medium-size steps read as stutter → two sizes, wide ≥ 3 s.
 - The title under the TikTok tabs was unreadable → layout above.
