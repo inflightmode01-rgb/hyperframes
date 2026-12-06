@@ -1,17 +1,25 @@
 {
   "_doc": "Base settings for every clip. Layers: this file < project.json (in the project folder: the show) < clips/NAME.json. Change a value here only when it should change for every future episode.",
-
-  "length": { "target": [45, 55], "warn_over": 55, "max": 60 },
+  "length": {
+    "target": [45, 55],
+    "warn_over": 55,
+    "max": 60
+  },
   "cuts": {
     "pad": 0.3,
     "gap_min": 0.8,
     "keep": 0.3,
     "xfade": 0.12,
     "min_gap": 0.24,
-    "snap_reach": 0.8
+    "snap_reach": 0.8,
+    "end_air": 0.45
   },
-  "layout": { "top": 410, "height": 1190, "caption_y": 0.45, "part_x": 90 },
-  "cold_open_style": { "fade": 0.4, "zoom": [1.0, 1.06], "story_fade": 0.35 },
+  "layout": {
+    "top": 410,
+    "height": 1190,
+    "caption_y": 0.45,
+    "part_x": 90
+  },
   "upscale": true,
   "grade": {},
   "uniq": {
@@ -29,5 +37,23 @@
   "variants": ["Kawa", "InFlight"],
   "next_text": "Продолжение — *часть {n}* ▶",
   "tags_base": ["#аниме", "#исекай", "#анимемоменты", "#анименарезки"],
-  "show_words": []
+  "show_words": [],
+  "framing": {
+    "wide_min": 3.0,
+    "tall_min_between_wides": 1.5,
+    "fit_to_wide": 1.5,
+    "closeup_face": 0.6
+  },
+  "censor": {
+    "(?<![а-яё])кров(?!ат)": "кр*в",
+    "(?<![а-яё])извращ": "извр*щ",
+    "(?<![а-яё])эротич": "эр*тич",
+    "(?<![а-яё])пытк": "п*тк",
+    "(?<![а-яё])убил": "уб*л",
+    "(?<![а-яё])удовлетвор": "удовл*твор",
+    "(?<![а-яё])наложниц": "налож*иц",
+    "(?<![а-яё])голая": "гол*я",
+    "(?<![а-яё])секс": "с*кс"
+  },
+  "caption_vad_snap": 1.0
 }

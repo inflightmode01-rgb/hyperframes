@@ -71,6 +71,8 @@ for cf in sys.argv[1:]:
             say("WARN", name, f"piece {i}: only {first[0]-a:.2f}s before «{first[2].strip()}»")
         nxt_in = i + 1 < len(ps) and abs(ps[i + 1]["a"] - b) < 0.02
         if last and b - last[1] < pad - 0.02 and not nxt_in: say("WARN", name, f"piece {i}: only {b-last[1]:.2f}s after «{last[2].strip()}»")
+    if c.get("cold_open") or any(p.get("cold") for p in ps):
+        say("ERROR", name, "cold open / hook teaser is banned (user's rule): remove cold_open and re-run scene2pieces")
     L = c["length"]
     if total < L["target"][0]: say("WARN", name, f"{total:.1f}s long (target {L['target'][0]}-{L['target'][1]} s)")
     if total > L["max"]: say("ERROR", name, f"{total:.1f}s long: over {L['max']} s people swipe away - cut or split into parts (_p1, _p2)")

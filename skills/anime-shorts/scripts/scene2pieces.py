@@ -3,7 +3,7 @@
 A gap is cut when it has no speech (words padded by `pad` s) AND little motion, and is longer than `gap_min`;
 `keep` s are kept on both sides of a cut gap (reactions breathe). Silent action (hits, magic) is never cut.
 Usage: scene2pieces.py clips/NAME.json
-Clip keys: beats [[S,E],...] (chronological beats of ONE scene) or scene [S,E]; cold_open [t0,t1]; drop [[t0,t1],...];
+Clip keys: beats [[S,E],...] (chronological beats of ONE scene) or scene [S,E]; drop [[t0,t1],...];
            exact_cuts [t,...]. Cut settings come from defaults.json "cuts". Writes "pieces" into the clip JSON."""
 import json, sys, os, numpy as np
 from common import load_clip, save_clip, PROJ as P
@@ -90,13 +90,10 @@ if vad:
         if q["a"] <= p["b"]: q["a"] = p["b"]
 if moved: print("cuts moved into silence (check they still fit the story):", ", ".join(moved))
 if unresolved: print("NO CLEAN CUT near", ", ".join(f"{t:.2f}" for t in unresolved), "- speech runs on there: move that beat boundary")
-if c.get("cold_open"):   # 2-3 s of the strongest moment first (it plays again in its place): the reason to stay
-    a0, b0 = c["cold_open"]
-    if vad: a0, b0 = snap(a0, "a"), snap(b0, "b")
-    # soft in, soft out: fade from black with the sound, a gentle push, a 0.4 s fade to black at the end of a COMPLETE line;
-    # the story then fades in from black (a hard flash in and out of a teaser reads as a glitch: «сидит с лицом 🫪»)
-    st = c["cold_open_style"]
-    allp.insert(0, {"a": round(a0, 2), "b": round(b0, 2), "in": "black", "out": "black", "fade": st["fade"], "zoom": st["zoom"], "cold": True})
-    allp[1].update({"in": "black", "fade": st["story_fade"]})
+if vad and allp:   # the clip ends 0.45 s after its last word (a hard end right on the last syllable sounds cut)
+    b = allp[-1]["b"]; ends = [y for x, y in vad if y <= b + 0.02]
+    nxt = min([x for x, y in vad if x > b] or [b + 9])
+    if ends and b - ends[-1] < c["cuts"]["end_air"]:
+        allp[-1]["b"] = round(min(ends[-1] + c["cuts"]["end_air"], nxt - 0.12), 2)
 c["pieces"] = allp; save_clip(cf, c)
 print(f"{len(allp)} pieces, {sum(p['b'] - p['a'] for p in allp):.1f}s kept")
