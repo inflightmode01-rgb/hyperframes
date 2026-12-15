@@ -39,6 +39,13 @@ if VADS:
             if nx is not None and nx - w[0] <= lim: w = [nx, max(w[1], nx + 0.1), w[2], w[3]]
         w = [max(w[0], last + 0.05), *w[1:]]; last = w[0]; out_w.append(w)
     words = out_w
+# whisper splits «как-то» into «как» + «-то»: glue a token that starts with a hyphen to the word before it
+_g = []
+for w in sorted(words, key=lambda w: w[0]):
+    if _g and w[2].strip().startswith("-") and w[0] - _g[-1][1] < 0.3:
+        _g[-1] = [_g[-1][0], w[1], _g[-1][2].rstrip() + w[2].strip(), _g[-1][3]]
+    else: _g.append(list(w))
+words = _g
 for m0, m1 in clip.get("mute", []):   # no captions in these source spans (whisper text over music / screams)
     words = [w for w in words if not (m0 <= w[0] < m1)]
 TA = json.load(open(f"{PROJ}/work/align_texts.json")) if os.path.exists(f"{PROJ}/work/align_texts.json") else {}

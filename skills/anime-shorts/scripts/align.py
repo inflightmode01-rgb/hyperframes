@@ -23,6 +23,8 @@ _m = {}
 def model():
     if not _m:
         import torch
+        if os.path.isdir(os.path.expanduser("~/.cache/huggingface/hub/models--" + MODEL.replace("/", "--"))):
+            os.environ.setdefault("HF_HUB_OFFLINE", "1")   # cached: no API calls (anonymous rate limit)
         from transformers import Wav2Vec2ForCTC
         torch.set_num_threads(int(os.environ.get("THREADS", "4")))
         _m["net"] = Wav2Vec2ForCTC.from_pretrained(MODEL).eval()

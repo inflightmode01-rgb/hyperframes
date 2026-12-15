@@ -64,7 +64,9 @@ if not os.path.exists("src/ep_asr.json"):
 if not os.path.exists("work/framing.json"):
     script = (f"[ -f work/vad.json ] || {sys.executable} {SK}/vad.py src/ep.wav; "
               f"[ -f work/shots.json ] || /root/cv4/bin/python {SK}/shots.py; {sys.executable} {SK}/analyze.py")
-    jobs.append(subprocess.Popen(["bash", "-c", script], stdout=open("work/analysis.log", "w"), stderr=subprocess.STDOUT))
+    env = dict(os.environ)   # detectors already downloaded: no Hugging Face API calls (anonymous rate limit)
+    if os.path.isdir(os.path.expanduser("~/.cache/huggingface/hub/models--deepghs--anime_face_detection")): env["HF_HUB_OFFLINE"] = "1"
+    jobs.append(subprocess.Popen(["bash", "-c", script], stdout=open("work/analysis.log", "w"), stderr=subprocess.STDOUT, env=env))
 for j in jobs: j.wait()
 bad = [j.args for j in jobs if j.returncode]
 if bad: sys.exit(f"failed: {bad} (see work/asr.log, work/analysis.log)")
