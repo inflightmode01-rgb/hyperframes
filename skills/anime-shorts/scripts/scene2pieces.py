@@ -95,5 +95,15 @@ if vad and allp:   # the clip ends 0.45 s after its last word (a hard end right 
     nxt = min([x for x, y in vad if x > b] or [b + 9])
     if ends and b - ends[-1] < c["cuts"]["end_air"]:
         allp[-1]["b"] = round(min(ends[-1] + c["cuts"]["end_air"], nxt - 0.12), 2)
+# air must not run into the next / previous shot: a few frames of another scene flash at the cut
+for p in allp:
+    if vad and not any(abs(p["b"] - x) < 0.02 for x in c.get("exact_cuts", [])):
+        last = max([min(y, p["b"]) for x, y in vad if x < p["b"] and y > p["a"]] or [p["a"]])
+        sc = [s for s in SHOTCUTS if last + 0.1 < s < p["b"] and p["b"] - s < 0.5]
+        if sc: p["b"] = round(sc[0] - 0.04, 2)
+    if vad and not any(abs(p["a"] - x) < 0.02 for x in c.get("exact_cuts", [])):
+        first = min([max(x, p["a"]) for x, y in vad if y > p["a"] and x < p["b"]] or [p["b"]])
+        sc = [s for s in SHOTCUTS if p["a"] < s < first - 0.1 and s - p["a"] < 0.5]
+        if sc: p["a"] = round(sc[-1] + 0.04, 2)
 c["pieces"] = allp; save_clip(cf, c)
 print(f"{len(allp)} pieces, {sum(p['b'] - p['a'] for p in allp):.1f}s kept")

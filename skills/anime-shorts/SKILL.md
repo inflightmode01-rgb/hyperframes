@@ -118,7 +118,9 @@ Tools for step 2 and 4 (run from the project folder):
   show the median within ±0.1 s.
 - **Source sync**: prep.py rebuilds parts whose streams start at different times (phone recordings: video at −1.0 s,
   audio at 0) before joining; a stream-copy join of such parts put the transcript up to 1 s off the picture.
-- **End air**: the clip ends 0.45 s after its last word.
+- **End air**: the clip ends 0.45 s after its last word, but never runs into the next shot: scene2pieces stops a piece
+  0.04 s before a camera cut that falls in its air (else 0.2 s of another scene flashes at the cut).
+  synccheck flags repeated words («доспехи… доспехи») and vowel tails as false offsets: check those on the waveform.
 - **Layout** (Samsung A55 TikTok screenshot): y 0-215 tabs, y > 1600 nickname/description, x > 905 buttons, ~45 px side crop.
   Title just above the picture, picture 1080x1190 at y 410-1600, «ЧАСТЬ N» 90 px from the left, captions at 45 % of the
   picture, nothing below 1600.
