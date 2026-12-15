@@ -15,6 +15,10 @@ files = [f"clips/{n}.json" for n in names]
 
 def run(cmd, **kw): return subprocess.run(cmd, **kw)
 
+# exact caption times: align every transcript line and clip `texts` line to the audio (cached, ~1 min the first time)
+if mode in ("draft", "final"):
+    r = run([PY, f"{SK}/align.py"], capture_output=True, text=True)
+    print((r.stdout.strip().splitlines() or ["align.py FAILED: " + r.stderr[-300:]])[-1])
 if mode == "draft":
     for f in files:
         r = run([PY, f"{SK}/scene2pieces.py", f], capture_output=True, text=True)

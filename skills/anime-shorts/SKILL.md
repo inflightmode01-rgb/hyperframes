@@ -13,7 +13,7 @@ Talk to the user in short Russian: what was made, what to check, when to post. N
 ```bash
 bash <SKILL_DIR>/scripts/setup.sh                           # once per container
 mkdir ep && cd ep
-python3 <SKILL_DIR>/scripts/prep.py part1.mp4 part2.mp4 ...   # 1. join, transcript, VAD, shots, framing (~20 min)
+python3 <SKILL_DIR>/scripts/prep.py part1.mp4 part2.mp4 ...   # 1. join (re-sync), transcript, align, VAD, shots (~20 min)
 #                                                              2. pick scenes, write project.json + clips/NAME.json
 python3 <SKILL_DIR>/scripts/make.py draft                     # 3. pieces, gate, drafts, review sheets
 #                                                              4. review, fix clip JSONs, repeat 3
@@ -29,6 +29,7 @@ Tools for step 2 and 4 (run from the project folder):
 | `words.py T0 T1`                     | transcript words with times                              |
 | `quiet.py src/ep.wav T ...`          | loudness around a cut, quietest point                    |
 | `reasr.py T0 T1 [--patch]`           | re-transcribe line by line (noisy stretch, missed voice) |
+| `synccheck.py NAME [VAR]`            | captions vs voice, measured on the rendered file         |
 | `framesheet.py clips/N.json out.png` | source frame of each shot with its crop drawn            |
 | `pitch.py src/ep.wav T0-T1`          | who speaks (female ~250-350 Hz, male ~100-160 Hz)        |
 
@@ -93,6 +94,7 @@ Tools for step 2 and 4 (run from the project folder):
 | `notes`               | translation of on-screen writing (a sign), boxed at the picture bottom                                 |
 | `grade`               | lift a dark clip; the first 2 s must not be a dark screen                                              |
 | `exact_cuts`          | cut times checked by ear that may sit near speech                                                      |
+| `mute`                | `[[t0, t1]]` source spans without captions (whisper text over music or screams)                        |
 | `posts.VAR`           | `text` (ends with a question), `yt` (YouTube title), `tag` (one mood tag) or `tags` (full list, max 5) |
 | `when`                | posting time, written into the .txt                                                                    |
 | `flip: false`         | the double is not mirrored (readable writing matters)                                                  |
@@ -110,7 +112,12 @@ Tools for step 2 and 4 (run from the project folder):
 - **First 3 s safe**: no bikini, big cleavage or trigger words (it becomes the cover and trips filters).
 - **Censor** in captions (defaults.json `censor`): кр*вь, извр*щенец, эр*тической, п*тки, уб*ла, удовл*творена.
 - **«ЧАСТЬ N» plate**: dark box (75 % opaque) under the yellow text, to the last frame.
-- **Captions follow the voice**: a word whisper starts in silence moves to the next speech onset.
+- **Captions on the voice**: `align.py` (run by prep and make) force-aligns every transcript line and every `texts` line
+  to the audio (wav2vec2 Russian, 20 ms) → `work/words.json`; a caption lands 0.06 s before its word. Words the aligner
+  cannot confirm fall back to whisper + VAD. Every draft prints `N off voice`; after a final, `synccheck.py NAME` must
+  show the median within ±0.1 s.
+- **Source sync**: prep.py rebuilds parts whose streams start at different times (phone recordings: video at −1.0 s,
+  audio at 0) before joining; a stream-copy join of such parts put the transcript up to 1 s off the picture.
 - **End air**: the clip ends 0.45 s after its last word.
 - **Layout** (Samsung A55 TikTok screenshot): y 0-215 tabs, y > 1600 nickname/description, x > 905 buttons, ~45 px side crop.
   Title just above the picture, picture 1080x1190 at y 410-1600, «ЧАСТЬ N» 90 px from the left, captions at 45 % of the
@@ -140,7 +147,9 @@ Tools for step 2 and 4 (run from the project folder):
 ## Lessons (why the rules exist)
 
 - ~100 s clips: 100 views. 60 s «Часть 1» with an intriguing text: 5.3K. Shorter and earlier payoff wins.
-- Whisper word starts run up to 0.8 s early and it drops short words → cuts from VAD, captions from `texts` where it matters.
+- Whisper word starts run up to 0.8 s early and it drops short words → cuts from VAD, captions from forced alignment.
+- Episode with phone-recorded parts: video started 1.0 s before the audio in each part; the joined file kept it, the
+  captions ran 0.3-1 s early or late and cuts fell near words → parts are re-synced in prep, `synccheck.py` verifies.
 - Scene threshold 0.28 missed most cuts in dark scenes → 0.15, else one crop covers several shots and faces get cut.
 - Hooks (cold opens) tried twice, hard flash and soft fades: a repeated spoiler and a cleavage cover → banned.
 - Size jumps every 1-2 s and medium-size steps read as stutter → two sizes, wide ≥ 3 s.

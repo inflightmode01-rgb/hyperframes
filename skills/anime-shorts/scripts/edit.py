@@ -23,24 +23,36 @@ CW = int(round(SH * W / PH / 2) * 2)
 TOP = int(LAYOUT["top"])
 shots = json.load(open(f"{PROJ}/work/shots.json"))
 asr = json.load(open(f"{PROJ}/src/ep_asr.json"))
-words = [w for s in asr for w in s["w"]]
-# captions follow the voice: an ASR word that starts in silence moves to the next speech onset (whisper runs early)
+# word times: forced alignment (align.py -> work/words.json, 20 ms exact) when present, else whisper (runs up to 0.8 s off)
+WF = f"{PROJ}/work/words.json"
+ALIGNED = os.path.exists(WF)
+words = [list(w) for s in (json.load(open(WF)) if ALIGNED else asr) for w in s["w"]]
+if not ALIGNED: words = [[w[0], w[1], w[2], 0.0] for w in words]   # score 0 = not aligned
+# a word the alignment could not confirm (score < 0.2) follows the voice: if it starts in silence it moves to the next
+# speech onset (whisper runs early)
 VADS = json.load(open(f"{PROJ}/work/vad.json")) if os.path.exists(f"{PROJ}/work/vad.json") else []
 if VADS:
     lim = clip["caption_vad_snap"]; last = -1.0; out_w = []
-    for w in words:
-        if not any(x - 0.05 <= w[0] <= y for x, y in VADS):
+    for w in sorted(words, key=lambda w: w[0]):
+        if w[3] < 0.2 and not any(x - 0.05 <= w[0] <= y for x, y in VADS):
             nx = next((x for x, y in VADS if x > w[0]), None)
             if nx is not None and nx - w[0] <= lim: w = [nx, max(w[1], nx + 0.1), w[2], w[3]]
         w = [max(w[0], last + 0.05), *w[1:]]; last = w[0]; out_w.append(w)
     words = out_w
+for m0, m1 in clip.get("mute", []):   # no captions in these source spans (whisper text over music / screams)
+    words = [w for w in words if not (m0 <= w[0] < m1)]
+TA = json.load(open(f"{PROJ}/work/align_texts.json")) if os.path.exists(f"{PROJ}/work/align_texts.json") else {}
 for t0, t1, txt in clip.get("texts", []):   # the line really spoken from t0 to t1 (audio onset/offset): replaces the
-    inside = [w for w in words if t0 - 0.4 <= w[0] < t1]   # ASR words there, spread by length (fixes misheard words and
-    a0, b0 = t0, t1; toks = txt.split(); L = sum(len(x) + 1 for x in toks); acc = 0.0; new = []   # stretched word starts)
-    for x in toks:
-        s = a0 + (b0 - a0) * acc / L; acc += len(x) + 1; new.append([s, a0 + (b0 - a0) * acc / L, x, 2.0])   # 2.0 = from texts
-    # whisper word starts run up to ~0.8 s early: drop every ASR word that starts in [t0-0.8, t1) (else «мяу хочешь мяу хочешь»)
-    words = sorted([w for w in words if not (t0 - 0.8 <= w[0] < t1) or w[3] == 2.0] + new, key=lambda w: w[0])
+    al = TA.get(f"{t0:.2f}|{t1:.2f}|{txt}")    # ASR words there; aligned to the audio by align.py, else spread by length
+    if al:
+        new = [[w[0], w[1], w[2], 2.0] for w in al]   # 2.0 = from texts
+    else:
+        a0, b0 = t0, t1; toks = txt.split(); L = sum(len(x) + 1 for x in toks); acc = 0.0; new = []
+        for x in toks:
+            s0 = a0 + (b0 - a0) * acc / L; acc += len(x) + 1; new.append([s0, a0 + (b0 - a0) * acc / L, x, 2.0])
+    lead = 0.3 if ALIGNED else 0.8   # drop the ASR words of that line (whisper starts run early: else «мяу хочешь мяу хочешь»)
+    def of_line(w): return (t0 - lead <= w[0] < t1) or (ALIGNED and w[0] < t1 and w[1] > t0 + 0.05)   # starts in it or overlaps
+    words = sorted([w for w in words if not of_line(w) or w[3] == 2.0] + new, key=lambda w: w[0])
 cuts = sorted({s["a"] for s in shots} | {shots[-1]["b"]})
 wd = f"{PROJ}/work/{name}"; os.makedirs(wd, exist_ok=True)
 
@@ -137,6 +149,7 @@ for _ in range(3):
             for i in idx: segs[i]["size"] = "wide"; segs[i]["fr"]["mode"] = "full"
 
 vlist, alist_xf, t_out, subs, pos = [], [], 0.0, [], []
+offv = []   # captions whose source time is not on a voice (sync check, printed at the end)
 GRADE = clip.get("grade", {})   # dark episode: {"gamma": 1.15, "bright": 0.03} lifts it; the first 2 s must not be a dark screen
 notes_ev = []   # on-screen writing translated for the viewer (a sign, a letter): clip "notes" [[src_t0, src_t1, "text"]]
 for i, q in enumerate(segs):
@@ -219,7 +232,9 @@ for i, q in enumerate(segs):
         if o1 - o0 > 0.1: notes_ev.append([t_out + (o0 - v) / sp, t_out + (o1 - v) / sp, ntxt])
     if sp == 1.0 and vol >= 0.8 and not q.get("nosub"):
         for w in words:
-            if a - 0.05 <= w[0] < b - 0.05: subs.append([t_out + max(0.0, w[0] - a), w[2], ycap])
+            if a - 0.05 <= w[0] < b - 0.05:
+                subs.append([t_out + max(0.0, w[0] - a), w[2], ycap, t_out + max(0.0, min(w[1], b) - a)])
+                if VADS and not any(x - 0.15 <= w[0] <= y + 0.05 for x, y in VADS): offv.append(f"{w[0]:.2f} {w[2]}")
     pos.append((t_out, real)); vlist.append(f"file '{vf}'"); t_out += real
 TOTAL = t_out
 open(f"{wd}/vlist.txt", "w").write("\n".join(vlist) + "\n")
@@ -243,21 +258,22 @@ def censor(w):
     return w
 def clean(s): return re.sub(r"[^\w\-]+", "", s.strip().lower()).strip("-")
 ev = []
-for k, (t, w, yc) in enumerate(subs):
+LEAD = clip.get("caption_lead", 0.06)   # a caption lands a frame or two before the voice: reads as in sync
+for k, (t, w, yc, te) in enumerate(subs):
     c = clean(w)
     if not c or c in drop: continue
     rep = fix.get(c, c).split()
     nxt = subs[k + 1][0] if k + 1 < len(subs) else t + 0.5
-    step = min(nxt - t, 0.9) / max(1, len(rep))
-    ev += [(t + j * step, censor(r), yc) for j, r in enumerate(rep)]
-# group into 1-2 word chunks: join two words when both are short and close in time
+    step = min(nxt - t, max(0.9, te - t)) / max(1, len(rep))
+    ev += [(max(0.0, t + j * step - LEAD), censor(r), yc, te - LEAD) for j, r in enumerate(rep)]
+# group into 1-2 word chunks: join two short words only when the second follows within 0.3 s (else it shows too early)
 grp = []; k = 0
 while k < len(ev):
-    t0, w0, y0 = ev[k]
-    if k + 1 < len(ev) and len(w0) + len(ev[k + 1][1]) <= 13 and ev[k + 1][0] - t0 < 0.45 and ev[k + 1][2] == y0 and clip.get("words_per_sub", 2) >= 2:
-        grp.append((t0, w0 + " " + ev[k + 1][1], y0)); k += 2
+    t0, w0, y0, e0 = ev[k]
+    if k + 1 < len(ev) and len(w0) + len(ev[k + 1][1]) <= 13 and ev[k + 1][0] - t0 < 0.3 and ev[k + 1][2] == y0 and clip.get("words_per_sub", 2) >= 2:
+        grp.append((t0, w0 + " " + ev[k + 1][1], y0, ev[k + 1][3])); k += 2
     else:
-        grp.append((t0, w0, y0)); k += 1
+        grp.append((t0, w0, y0, e0)); k += 1
 ev = grp
 def ts(t):
     cs = int(round(t * 100)); return f"{cs // 360000}:{cs // 6000 % 60:02d}:{cs // 100 % 60:02d}.{cs % 100:02d}"
@@ -294,8 +310,9 @@ def write_ass(path, size=92, dy=0, z=1.0, title=None):
     if nxt:
         e = TOTAL / z_speed(z)
         ass.append(f"Dialogue: 1,{ts(e - 3.0)},{ts(e)},X,,0,0,0,,{{\\pos(540,{pbot - 110:.0f})\\fad(150,0)}}{bar_text(nxt)}")
-    for k, (t, w, yc) in enumerate(ev):
-        end = min(ev[k + 1][0] if k + 1 < len(ev) else t + 0.6, t + 0.9)
+    for k, (t, w, yc, te) in enumerate(ev):
+        # on screen until the next caption, at least to the end of the spoken word, at most 1.6 s
+        end = min(ev[k + 1][0] if k + 1 < len(ev) else te + 0.3, max(t + 0.9, te + 0.15), t + 1.6)
         end = max(end, t + 0.08)
         ass.append(f"Dialogue: 0,{ts(t)},{ts(end)},W,,0,0,0,,{{\\pos(540,{yc + dy})\\fscx84\\fscy84\\t(0,70,\\fscx100\\fscy100)}}{w}")
     open(path, "w").write("\n".join(ass) + "\n")
@@ -347,4 +364,6 @@ for var in clip["variants"]:
         open(out[:-4] + ".txt", "w").write("\n".join(txt) + "\n")
     outs.append(out)
 json.dump({"total": TOTAL, "pieces": [[round(p[0], 2), round(p[1], 2)] for p in pos]}, open(f"{wd}/timeline.json", "w"))
-print(name, f"{TOTAL:.2f}s", len(segs), "segments", len(ev), "captions", "->", ", ".join(os.path.basename(o) for o in outs))
+open(f"{wd}/sync.txt", "w").write("\n".join(offv) + "\n")
+print(name, f"{TOTAL:.2f}s", len(segs), "segments", len(ev), "captions", ("aligned" if ALIGNED else "WHISPER TIMES (run align.py)"),
+      f"| {len(offv)} off voice" + (f" ({', '.join(offv[:6])})" if offv else ""), "->", ", ".join(os.path.basename(o) for o in outs))

@@ -15,7 +15,9 @@ import json, os, sys
 from common import load_clip
 
 P = os.environ.get("PROJ", os.getcwd())
-asr = json.load(open(f"{P}/src/ep_asr.json")); words = [w for s in asr for w in s["w"]]
+# word edges: the forced alignment (align.py) when present, whisper otherwise (its edges run up to 0.8 s off)
+_wf = f"{P}/work/words.json"
+asr = json.load(open(_wf if os.path.exists(_wf) else f"{P}/src/ep_asr.json")); words = [w for s in asr for w in s["w"]]
 errors = 0; spans = []; texts = []
 import subprocess, numpy as np
 WAV = f"{P}/src/ep.wav"
